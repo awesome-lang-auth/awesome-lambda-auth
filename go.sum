@@ -72,6 +72,8 @@ github.com/google/pprof v0.0.0-20230207041349-798e818bf904 h1:4/hN5RUoecvl+RmJRE
 github.com/google/pprof v0.0.0-20230207041349-798e818bf904/go.mod h1:uglQLonpP8qtYCYyzA+8c/9qtqgA3qsXGYqCPKARAFg=
 github.com/nik2208/awesome-go-auth v0.16.0 h1:0VflXNlqLegAsZi1zvUhEihuerIZbzY+7c+SA5Hiftc=
 github.com/nik2208/awesome-go-auth v0.16.0/go.mod h1:33cV8r5NLMTr2BT+dhGF87tpUBvaQ5BMvdHJGQ+PJ8c=
+github.com/nik2208/awesome-go-auth v0.16.1-0.20261210115418-76ecee85f0a4 h1:+So3snu5PdfRqXLzlQrTFtV5JFnI92Geto/N3XWGZf4=
+github.com/nik2208/awesome-go-auth v0.16.1-0.20261210115418-76ecee85f0a4/go.mod h1:33cV8r5NLMTr2BT+dhGF87tpUBvaQ5BMvdHJGQ+PJ8c=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/stretchr/testify v1.7.2 h1:4jaiDzPyXQvSd7D0EjG45355tLlV3VOECpq10pLC+8s=

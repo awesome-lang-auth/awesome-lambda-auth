@@ -257,6 +257,7 @@ func TestRefuseToStartRules(t *testing.T) {
 			mutate: func(doc Document) {
 				set(doc, "email.siteUrls", []any{"https://app.example.com"})
 				set(doc, "stores.enable.linkedAccounts", true)
+				set(doc, "stores.enable.pendingLinks", true) // the default onEmailMatch, conflict, stashes
 				set(doc, "oauth.providers.google.clientId", "123.apps.googleusercontent.com")
 			},
 			wantRule:    RuleOAuthIncomplete,
@@ -275,6 +276,7 @@ func TestRefuseToStartRules(t *testing.T) {
 			name: "RS-11 a configured provider with an empty redirect allowlist",
 			mutate: func(doc Document) {
 				set(doc, "stores.enable.linkedAccounts", true)
+				set(doc, "stores.enable.pendingLinks", true) // the default onEmailMatch, conflict, stashes
 				set(doc, "oauth.providers.google.clientId", "123.apps.googleusercontent.com")
 				set(doc, "oauth.providers.google.callbackUrl", "https://auth.example.com/auth/oauth/google/callback")
 			},
@@ -328,6 +330,53 @@ func TestRefuseToStartRules(t *testing.T) {
 			wantRule:    RuleOAuthIncomplete,
 			wantPath:    "oauth.provisioning.onEmailMatch",
 			wantMessage: "stores.enable.pendingLinks",
+		},
+		{
+			// onEmailMatch: link signs whoever a provider says owns an address
+			// straight into the account holding it: the account-takeover shape
+			// the reference's own store interface warns about. Beside a
+			// configured provider it needs an explicit opt-in.
+			name: "RS-22 onEmailMatch link beside an OAuth provider without the opt-in",
+			mutate: func(doc Document) {
+				set(doc, "email.siteUrls", []any{"https://app.example.com"})
+				set(doc, "stores.enable.linkedAccounts", true)
+				set(doc, "stores.enable.pendingLinks", true)
+				set(doc, "oauth.provisioning.onEmailMatch", "link")
+				set(doc, "oauth.providers.google.clientId", "123.apps.googleusercontent.com")
+				set(doc, "oauth.providers.google.callbackUrl", "https://auth.example.com/auth/oauth/google/callback")
+			},
+			env: map[string]string{
+				"AWESOME_AUTH_JWT_ACCESS_SECRET":          strings.Repeat("a", 40),
+				"AWESOME_AUTH_JWT_REFRESH_SECRET":         strings.Repeat("b", 40),
+				"AWESOME_AUTH_OAUTH_GOOGLE_CLIENT_SECRET": "google-client-secret",
+			},
+			wantRule:    RuleOAuthEmailLink,
+			wantPath:    "oauth.provisioning.onEmailMatch",
+			wantMessage: "oauth.provisioning.allowLinkOnEmailMatch",
+		},
+		{
+			// Even opted in, a link is made only on an address the provider
+			// vouched for: without requireVerifiedEmail a provider that says
+			// nothing about the address would hand out the account.
+			name: "RS-22 onEmailMatch link opted in without requireVerifiedEmail",
+			mutate: func(doc Document) {
+				set(doc, "email.siteUrls", []any{"https://app.example.com"})
+				set(doc, "stores.enable.linkedAccounts", true)
+				set(doc, "stores.enable.pendingLinks", true)
+				set(doc, "oauth.provisioning.onEmailMatch", "link")
+				set(doc, "oauth.provisioning.allowLinkOnEmailMatch", true)
+				set(doc, "oauth.provisioning.requireVerifiedEmail", false)
+				set(doc, "oauth.providers.google.clientId", "123.apps.googleusercontent.com")
+				set(doc, "oauth.providers.google.callbackUrl", "https://auth.example.com/auth/oauth/google/callback")
+			},
+			env: map[string]string{
+				"AWESOME_AUTH_JWT_ACCESS_SECRET":          strings.Repeat("a", 40),
+				"AWESOME_AUTH_JWT_REFRESH_SECRET":         strings.Repeat("b", 40),
+				"AWESOME_AUTH_OAUTH_GOOGLE_CLIENT_SECRET": "google-client-secret",
+			},
+			wantRule:    RuleOAuthEmailLink,
+			wantPath:    "oauth.provisioning.requireVerifiedEmail",
+			wantMessage: "email_verified",
 		},
 		{
 			name: "an unknown oauth provisioning email-match mode",
@@ -979,6 +1028,8 @@ func TestOAuthRedirectAllowlistAcceptsEitherSource(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := baseDoc()
 			set(doc, "stores.enable.linkedAccounts", true)
+			// The default onEmailMatch, conflict, stashes for /link-request.
+			set(doc, "stores.enable.pendingLinks", true)
 			set(doc, "oauth.providers.google.clientId", "123.apps.googleusercontent.com")
 			set(doc, "oauth.providers.google.callbackUrl", "https://auth.example.com/auth/oauth/google/callback")
 			tc.mutate(doc)
@@ -991,6 +1042,34 @@ func TestOAuthRedirectAllowlistAcceptsEitherSource(t *testing.T) {
 				t.Errorf("RedirectOrigins() = %v, want the one configured origin", got)
 			}
 		})
+	}
+}
+
+// TestOAuthEmailLinkLoadsOnlyWhenOptedIn: RS-22 refuses onEmailMatch: link
+// beside a provider unless the document opts in and demands a provider-verified
+// address; with both it loads. With no provider the mode governs nothing and is
+// not refused.
+func TestOAuthEmailLinkLoadsOnlyWhenOptedIn(t *testing.T) {
+	env := baseEnv()
+	env["AWESOME_AUTH_OAUTH_GOOGLE_CLIENT_SECRET"] = "google-client-secret"
+
+	doc := baseDoc()
+	set(doc, "email.siteUrls", []any{"https://app.example.com"})
+	set(doc, "stores.enable.linkedAccounts", true)
+	set(doc, "stores.enable.pendingLinks", true) // the default onEmailMatch, conflict, stashes
+	set(doc, "oauth.provisioning.onEmailMatch", "link")
+	set(doc, "oauth.provisioning.allowLinkOnEmailMatch", true)
+	set(doc, "oauth.provisioning.requireVerifiedEmail", true)
+	set(doc, "oauth.providers.google.clientId", "123.apps.googleusercontent.com")
+	set(doc, "oauth.providers.google.callbackUrl", "https://auth.example.com/auth/oauth/google/callback")
+	if _, err := Load(t.Context(), Options{Document: doc, Getenv: getenvFrom(env)}); err != nil {
+		t.Fatalf("link, opted in, on verified addresses must load:\n%v", err)
+	}
+
+	noProvider := baseDoc()
+	set(noProvider, "oauth.provisioning.onEmailMatch", "link")
+	if _, err := Load(t.Context(), Options{Document: noProvider, Getenv: getenvFrom(baseEnv())}); err != nil {
+		t.Fatalf("link with no provider governs nothing and must load:\n%v", err)
 	}
 }
 
@@ -1012,6 +1091,7 @@ func TestGenericProviderEndpointsAllowLoopbackOverHTTP(t *testing.T) {
 	provider := func(doc Document, endpointBase string) {
 		set(doc, "email.siteUrls", []any{"https://app.example.com"})
 		set(doc, "stores.enable.linkedAccounts", true)
+		set(doc, "stores.enable.pendingLinks", true) // the default onEmailMatch, conflict, stashes
 		set(doc, "oauth.providers.acme.clientId", "acme-client")
 		set(doc, "oauth.providers.acme.callbackUrl", "https://auth.example.com/auth/oauth/acme/callback")
 		set(doc, "oauth.providers.acme.authorizationUrl", endpointBase+"/authorize")

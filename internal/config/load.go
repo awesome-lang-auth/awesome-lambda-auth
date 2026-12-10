@@ -464,7 +464,7 @@ func derive(cfg *Config) {
 	// here means the enum check below never has to special-case the empty
 	// string, and every consumer reads a real mode.
 	if cfg.OAuth.Provisioning.OnEmailMatch == "" {
-		cfg.OAuth.Provisioning.OnEmailMatch = OAuthEmailMatchLink
+		cfg.OAuth.Provisioning.OnEmailMatch = OAuthEmailMatchConflict
 	}
 
 	// The origin check's two strings are compared, not typed at, so a stray

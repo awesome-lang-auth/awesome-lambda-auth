@@ -1222,6 +1222,7 @@ func TestOAuthDomainIsWired(t *testing.T) {
 			// the three mutators.
 			set(doc, "email.siteUrls", []any{"https://app.example.com"})
 			set(doc, "stores.enable.linkedAccounts", true)
+			set(doc, "stores.enable.pendingLinks", true) // the default onEmailMatch, conflict, stashes
 			tc.mutate(doc)
 			env := baseEnv()
 			if tc.env != nil {
@@ -1257,6 +1258,7 @@ func TestOAuthClientSecretNoLongerTripsThePhaseGap(t *testing.T) {
 	doc := baseDoc()
 	set(doc, "email.siteUrls", []any{"https://app.example.com"})
 	set(doc, "stores.enable.linkedAccounts", true)
+	set(doc, "stores.enable.pendingLinks", true) // the default onEmailMatch, conflict, stashes
 
 	if _, err := Load(t.Context(), Options{Document: doc, Getenv: getenvFrom(env)}); err != nil {
 		t.Fatalf("an OAuth client secret must not reopen the phase gap:\n%v", err)
