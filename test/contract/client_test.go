@@ -401,7 +401,7 @@ func (e *Env) NewAccount(t *testing.T) Account {
 	if e.Realm.restricted() {
 		e.realmSkip = fmt.Sprintf("provisions an account of its own and signs it in with a password, which a realm declared %s does not allow",
 			e.Realm.describe())
-		t.Skipf("this case %s; it runs against an open realm with an optional second factor", e.realmSkip)
+		t.Skipf("this case %s; it runs against an open realm with an optional second factor and no strict email verification", e.realmSkip)
 	}
 	acct := randomAccount()
 	r := e.NewClient().POST(t, "/register", body{"email": acct.Email, "password": acct.Password})

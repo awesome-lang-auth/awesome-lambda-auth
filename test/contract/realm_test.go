@@ -8,6 +8,7 @@ package contract
 //
 //	AWESOME_AUTH_CONTRACT_REGISTRATION=closed
 //	AWESOME_AUTH_CONTRACT_2FA=required
+//	AWESOME_AUTH_CONTRACT_EMAIL_VERIFICATION=strict   (or lazy, or none)
 //	AWESOME_AUTH_CONTRACT_REALM_EMAIL=…  AWESOME_AUTH_CONTRACT_REALM_PASSWORD=…
 //	AWESOME_AUTH_CONTRACT_REALM_TOTP_SECRET=…   (the account's enrolled factor)
 //
@@ -51,6 +52,13 @@ const (
 	// "optional" (the default) or "required".
 	TwoFactorEnv = "AWESOME_AUTH_CONTRACT_2FA"
 
+	// EmailVerificationEnv declares the realm's email.verification.mode:
+	// "none", "lazy" or "strict". Unset, nothing is declared and nothing about
+	// verification is checked. A strict realm refuses a fresh account's
+	// password login until its link is used, which the suite cannot read, so
+	// it is checked through a declared account whose address is verified.
+	EmailVerificationEnv = "AWESOME_AUTH_CONTRACT_EMAIL_VERIFICATION"
+
 	// RealmEmailEnv, RealmPasswordEnv and RealmTOTPSecretEnv declare the account
 	// a closed or 2FA-required realm is checked through. The secret is the
 	// base32 TOTP secret the account is enrolled with, and is required when
@@ -64,12 +72,24 @@ const (
 type realm struct {
 	closed        bool
 	twoFARequired bool
-	account       Account
+	// verification is the declared email.verification.mode, "" when none
+	// is declared.
+	verification string
+	account      Account
 }
 
 // restricted reports whether the realm is one the suite cannot provision
-// itself in: closed, or demanding a second factor of a password login.
-func (r realm) restricted() bool { return r.closed || r.twoFARequired }
+// itself in: closed, demanding a second factor of a password login, or
+// refusing a password login to an address nobody has verified.
+func (r realm) restricted() bool {
+	return r.closed || r.twoFARequired || r.verification == emailVerificationStrict
+}
+
+const (
+	emailVerificationNone   = "none"
+	emailVerificationLazy   = "lazy"
+	emailVerificationStrict = "strict"
+)
 
 // describe names the declarations, for a skip reason.
 func (r realm) describe() string {
@@ -80,6 +100,8 @@ func (r realm) describe() string {
 		return "closed"
 	case r.twoFARequired:
 		return "2FA-required"
+	case r.verification == emailVerificationStrict:
+		return "email-verification-strict"
 	}
 	return "open"
 }
@@ -106,6 +128,12 @@ func readRealm(t *testing.T) realm {
 	default:
 		t.Fatalf("%s=%q: want optional or required", TwoFactorEnv, v)
 	}
+	switch v := strings.ToLower(strings.TrimSpace(os.Getenv(EmailVerificationEnv))); v {
+	case "", emailVerificationNone, emailVerificationLazy, emailVerificationStrict:
+		r.verification = v
+	default:
+		t.Fatalf("%s=%q: want none, lazy or strict", EmailVerificationEnv, v)
+	}
 	email := strings.TrimSpace(os.Getenv(RealmEmailEnv))
 	password := os.Getenv(RealmPasswordEnv)
 	secret := strings.TrimSpace(os.Getenv(RealmTOTPSecretEnv))
@@ -115,14 +143,16 @@ func readRealm(t *testing.T) realm {
 	case secret != "" && email == "":
 		t.Fatalf("%s is set with no account to use it for; declare %s and %s too", RealmTOTPSecretEnv, RealmEmailEnv, RealmPasswordEnv)
 	case r.restricted() && email == "":
-		t.Fatalf(`%s/%s declare a realm the suite cannot provision itself in, and no account is declared.
+		t.Fatalf(`%s/%s/%s declare a realm the suite cannot provision itself in, and no account is declared.
 
-A closed realm refuses POST <prefix>/register and a 2FA-required one refuses a
-password alone, so the probe pass signs in an account the operator created:
-set %s and %s, and %s when the realm challenges it.`, RegistrationEnv, TwoFactorEnv, RealmEmailEnv, RealmPasswordEnv, RealmTOTPSecretEnv)
+A closed realm refuses POST <prefix>/register, a 2FA-required one refuses a
+password alone, and an email-verification-strict one refuses an address nobody
+has verified, so the probe pass signs in an account the operator created (with
+its address verified): set %s and %s, and %s when the realm challenges it.`,
+			RegistrationEnv, TwoFactorEnv, EmailVerificationEnv, RealmEmailEnv, RealmPasswordEnv, RealmTOTPSecretEnv)
 	case !r.restricted() && email != "":
-		t.Fatalf("%s is set and neither %s=closed nor %s=required is: the realm account is used only by a realm the suite cannot provision itself in",
-			RealmEmailEnv, RegistrationEnv, TwoFactorEnv)
+		t.Fatalf("%s is set and none of %s=closed, %s=required, %s=strict is: the realm account is used only by a realm the suite cannot provision itself in",
+			RealmEmailEnv, RegistrationEnv, TwoFactorEnv, EmailVerificationEnv)
 	}
 	r.account = Account{Email: email, Password: password, TOTPSecret: secret}
 	return r
