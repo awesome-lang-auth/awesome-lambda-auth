@@ -1161,3 +1161,24 @@ func TestTheStreamBehaviourIsUncachedAndGoesToTheSseOrigin(t *testing.T) {
 		t.Error("the SSE origin does not set OriginReadTimeout: 60, which the 30-second heartbeat is sized against")
 	}
 }
+
+// TestAProviderSwitchesTheLinkingStoresOn: a client id switches both linking
+// stores on. linkedAccounts is where the callback binds an identity, and
+// pendingLinks is where the default onEmailMatch, conflict, stashes the
+// conflict for POST /link-request; RS-11 refuses a provider without either, so
+// a parameters-only stack with a client id and no ConfigFile has to get both
+// from here or it does not start.
+func TestAProviderSwitchesTheLinkingStoresOn(t *testing.T) {
+	t.Parallel()
+	tpl := load(t)
+	fn := tpl.resources["AuthFunction"]
+	if fn == nil {
+		t.Fatal("AuthFunction is gone")
+	}
+	for _, name := range []string{"AWESOME_AUTH_STORES_ENABLE_LINKED_ACCOUNTS", "AWESOME_AUTH_STORES_ENABLE_PENDING_LINKS"} {
+		want := name + ": !If [HasAnyOAuthProvider, 'true', !Ref 'AWS::NoValue']"
+		if !strings.Contains(fn.body, want) {
+			t.Errorf("AuthFunction does not set %s with a provider; want the line\n%s", name, want)
+		}
+	}
+}

@@ -88,9 +88,10 @@ import (
 //
 // What the core's policy does not reach, and what the product does about it
 // so that twoFactor.required means what an operator reads into it — every
-// session proved a TOTP code: the OAuth callback issues a session with no
-// second factor (oauth-callback-skips-the-second-factor), and nothing in front
-// of it can make it ask, so RS-20 refuses oauth.providers beside the policy,
+// session proved a TOTP code: RS-20 refuses oauth.providers beside the policy
+// (the callback signed accounts in with no second factor until the core's
+// account-linking hardening, the retired oauth-callback-skips-the-second-factor;
+// the refusal stays until lifting it is decided, D-27),
 // and the console's root user, bootstrap secret and open policy with it; the
 // emailed link and the texted code would stand in for the factor as the
 // second step — and the mailbox also receives the reset link — so their

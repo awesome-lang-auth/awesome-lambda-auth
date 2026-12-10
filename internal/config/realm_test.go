@@ -17,6 +17,7 @@ import (
 func googleProvider(doc Document) {
 	set(doc, "email.siteUrls", []any{"https://app.example.com"})
 	set(doc, "stores.enable.linkedAccounts", true)
+	set(doc, "stores.enable.pendingLinks", true) // the default onEmailMatch, conflict, stashes
 	set(doc, "oauth.providers.google.clientId", "123.apps.googleusercontent.com")
 	set(doc, "oauth.providers.google.callbackUrl", "https://auth.example.com/auth/oauth/google/callback")
 }
@@ -152,14 +153,20 @@ func TestClosedRegistrationBesideOAuth(t *testing.T) {
 			refusedOn: "oauth.provisioning.autoCreate",
 		},
 		{
-			// requireVerifiedEmail defaults to off, so the domain is matched on
-			// whatever address the provider asserts, verified or not.
+			// With requireVerifiedEmail turned off the domain is matched on
+			// whatever address the provider asserts, verified or not. (It
+			// defaults to on; this case turns it off through its variable.)
 			name: "closed and narrowed to the company's domain, verification not required",
 			mutate: func(doc Document) {
 				set(doc, "registration.closed", true)
 				googleProvider(doc)
 				set(doc, "oauth.provisioning.allowedEmailDomains", []any{"example.com"})
 			},
+			env: func() map[string]string {
+				env := googleEnv()
+				env["AWESOME_AUTH_OAUTH_PROVISIONING_REQUIRE_VERIFIED_EMAIL"] = "false"
+				return env
+			}(),
 			refusedOn: "oauth.provisioning.requireVerifiedEmail",
 		},
 		{

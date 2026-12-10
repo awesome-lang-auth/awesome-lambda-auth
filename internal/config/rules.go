@@ -45,6 +45,7 @@ func checkRules(c *Config, capabilities func(string) StoreCapabilities, d *diagn
 	checkRS19ClosedRegistrationOAuth(c, d)
 	checkRS20TwoFactorRequiredSignIn(c, d)
 	checkRS21ClosedRegistrationDualRead(c, d)
+	checkRS22OAuthEmailLink(c, d)
 	checkStoreRequirements(c, d)
 	checkSessionRevocation(c, capabilities, d)
 }
@@ -136,7 +137,7 @@ func checkRS21ClosedRegistrationDualRead(c *Config, d *diagnostics) {
 //
 // The domain list alone does not take the rule off. The core matches it
 // against the address the provider asserts, and with requireVerifiedEmail off
-// — its default — an assertion the provider itself marks unverified is
+// an assertion the provider itself marks unverified is
 // matched all the same: a generic provider that answers
 // {"email":"stranger@corp.example","email_verified":false} signs a stranger up
 // to a realm closed to everyone outside corp.example. So the narrowed shape
@@ -164,12 +165,52 @@ func checkRS19ClosedRegistrationOAuth(c *Config, d *diagnostics) {
 	case !p.RequireVerifiedEmail:
 		d.errf(RuleClosedRegistrationOAuth, "oauth.provisioning.requireVerifiedEmail",
 			fmt.Sprintf("registration.closed is on, and the OAuth provider(s) %s create an account for any identity at %s that no account holds yet, "+
-				"matching the domain on the address the provider asserts whether or not it verified it, because oauth.provisioning.requireVerifiedEmail is off (its default) -- "+
+				"matching the domain on the address the provider asserts whether or not it verified it, because oauth.provisioning.requireVerifiedEmail is off -- "+
 				"a provider that reports an address at those domains as unverified signs a stranger up to the closed realm",
 				providers, strings.Join(p.AllowedEmailDomains, ", ")),
 			"set oauth.provisioning.requireVerifiedEmail: true (AWESOME_AUTH_OAUTH_PROVISIONING_REQUIRE_VERIFIED_EMAIL=true) so only addresses the provider verified are admitted -- "+
 				"a provider that sends no email_verified claim is then refused outright -- or set oauth.provisioning.autoCreate: false so the callback signs in only accounts that already exist, "+
 				"or remove oauth.providers")
+	}
+}
+
+// checkRS22OAuthEmailLink: onEmailMatch: link beside a configured provider
+// needs an explicit opt-in and a provider-verified address.
+//
+// link answers "a provider asserts an address some account already holds" by
+// binding the provider identity to that account and signing the caller into
+// it. Nothing on the account's side is asked: whoever controls an identity at
+// the provider that asserts the address gets the account, its sessions and
+// whatever it holds. Until the imported core's v0.13.0 it was the core's
+// behaviour without a policy and this product's default (D-20, superseded);
+// the core and this product now default to conflict, which links only after
+// the emailed /link-request token proves the mailbox.
+//
+// A deployment may still want link — a single trusted provider whose addresses
+// are the deployment's own — so it is not removed, only made a decision:
+// oauth.provisioning.allowLinkOnEmailMatch must say so, and
+// requireVerifiedEmail must be on, so that at least the provider vouched for
+// the address it asserts. Without a provider the mode governs nothing and is
+// left alone.
+func checkRS22OAuthEmailLink(c *Config, d *diagnostics) {
+	p := c.OAuth.Provisioning
+	if p.OnEmailMatch != OAuthEmailMatchLink || len(c.OAuth.Providers) == 0 {
+		return
+	}
+	providers := strings.Join(sortedKeys(c.OAuth.Providers), ", ")
+	if !p.AllowLinkOnEmailMatch {
+		d.errf(RuleOAuthEmailLink, "oauth.provisioning.onEmailMatch",
+			fmt.Sprintf("onEmailMatch is \"link\" beside the OAuth provider(s) %s: an identity whose provider asserts an address another account holds is signed straight into that account, "+
+				"with no proof from the account's side -- anyone the provider will vouch for at that address takes the account over", providers),
+			"use onEmailMatch: conflict (the default; the link is made after an emailed token proves the address) or reject, "+
+				"or opt in with oauth.provisioning.allowLinkOnEmailMatch: true (AWESOME_AUTH_OAUTH_PROVISIONING_ALLOW_LINK_ON_EMAIL_MATCH=true) if every configured provider's addresses are yours to trust")
+		return
+	}
+	if !p.RequireVerifiedEmail {
+		d.errf(RuleOAuthEmailLink, "oauth.provisioning.requireVerifiedEmail",
+			fmt.Sprintf("onEmailMatch is \"link\" beside the OAuth provider(s) %s and requireVerifiedEmail is off: an address the provider did not verify (no email_verified claim, or false) "+
+				"is linked to the account that holds it", providers),
+			"set oauth.provisioning.requireVerifiedEmail: true, or use onEmailMatch: conflict")
 	}
 }
 
@@ -191,14 +232,14 @@ func checkRS19ClosedRegistrationOAuth(c *Config, d *diagnostics) {
 //     the other mails keep their transport, and the console accepts a session
 //     that came through POST <prefix>/login and its TOTP code. Not refused
 //     here.
-//   - Refused here, because nothing can stand in front of it: the OAuth
-//     callback. The core's OAuthComplete issues the session for every
-//     account it resolves and the adapter sets the cookies on the 302; the
-//     reference's 2FA branch does not exist there (product deviation
-//     oauth-callback-skips-the-second-factor), and a gate on
-//     the callback could only refuse every federated sign-in, which is the
-//     same deployment with oauth.providers removed and a 403 where the
-//     operator expected a login. So a configured provider is refused.
+//   - Refused here: the OAuth callback. When this rule was written the
+//     core's OAuthComplete issued the session for every account it resolved
+//     (the retired product deviation oauth-callback-skips-the-second-factor)
+//     and a gate on the callback could only refuse every federated sign-in.
+//     The core's account-linking hardening gave the callback the reference's
+//     2FA branch, which under the policy challenges every account; the
+//     refusal is kept until lifting it is decided on its own (D-27), because
+//     it changes what a twoFactor.required realm admits.
 //
 // And two credentials die with the console's login: admin.rootUser and
 // admin.bootstrapSecret are accepted at POST <admin>/login and nowhere else
@@ -226,8 +267,8 @@ func checkRS20TwoFactorRequiredSignIn(c *Config, d *diagnostics) {
 	}
 	if len(c.OAuth.Providers) > 0 {
 		d.errf(RuleTwoFactorRequiredSignIn, "oauth.providers",
-			fmt.Sprintf("twoFactor.required is on, and the OAuth callback of %s completes a sign-in with a session and no second factor, whatever the account: "+
-				"the imported core has no second-factor step after the callback, so a federated login would walk around the policy POST <prefix>/login enforces",
+			fmt.Sprintf("twoFactor.required is on beside the OAuth provider(s) %s: a realm under the policy does not offer federated sign-in "+
+				"-- until the core's account-linking hardening the callback completed with a session and no second factor, and admitting providers beside the policy now that it asks is a decision of its own (D-27)",
 				strings.Join(sortedKeys(c.OAuth.Providers), ", ")),
 			"remove oauth.providers from a realm whose policy is that every session proved two factors, or set twoFactor.required: false and rely on the provider's own second factor")
 	}

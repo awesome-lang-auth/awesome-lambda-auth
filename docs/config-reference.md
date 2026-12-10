@@ -700,7 +700,7 @@ session there before (`cmd/auth/secondfactor_test.go`):
 
 | Door | Under `twoFactor.required` | Why this answer |
 |---|---|---|
-| `GET <prefix>/oauth/{provider}/callback` | **refused at start** (RS-20) while any `oauth.providers` entry is configured | the core completes the callback with a session and no second-factor step (`oauth-callback-skips-the-second-factor`), and nothing in front of it can make it ask |
+| `GET <prefix>/oauth/{provider}/callback` | **refused at start** (RS-20) while any `oauth.providers` entry is configured | before the core's account-linking hardening the callback completed with a session and no second-factor step (the retired `oauth-callback-skips-the-second-factor`). It now asks what `POST /login` asks (§8.4); RS-20 stays until lifting it is decided on its own (D-27) |
 | `POST <prefix>/magic-link/send`, `/magic-link/verify`, `/sms/send`, `/sms/verify`, in **every mode** | `403 {"error":"Two-factor authentication required","code":"2FA_REQUIRED"}`, before anything is minted, sent or consumed — the **login mode** and the **step-up mode** (`mode: "2fa"` with the login's `tempToken`) alike | in login mode the emailed link or texted code alone is one factor; as the step-up it would make the mailbox or the phone the second, and the mailbox also receives the reset link. The core is not handed the two senders either, so its challenge never offers them (below) |
 | `POST <prefix>/link-verify` with `loginAfterLinking` | the same `403`, before the link token is read; linking without it works as before | the core opens a session on the emailed link token alone, and `/link-request` mints one for any access token, mailed wherever its body says |
 | `POST <admin>/login` | the router's `404`, as wherever the route is not mounted | it mints a 24-hour console token on a password alone (`admin-login-skips-the-second-factor`). The console admits the access token of a session from `POST <prefix>/login` and its factor — point `admin.loginPath` at the hosted login so a browser goes there — and machine access (§16.9), which is IAM and not a sign-in |
@@ -951,8 +951,10 @@ key as unwired.
 | `oauth.providers.<name>.profileMap` | map | none; the default mapping | — (file-only) |
 | `oauth.providers.<name>.projectId` | string | none | `AWESOME_AUTH_OAUTH_<NAME>_PROJECT_ID` (google, github) |
 | `oauth.provisioning.autoCreate` | boolean | `true` | `AWESOME_AUTH_OAUTH_PROVISIONING_AUTO_CREATE` |
-| `oauth.provisioning.onEmailMatch` | `link`\|`conflict`\|`reject` | `link` | `AWESOME_AUTH_OAUTH_PROVISIONING_ON_EMAIL_MATCH` |
-| `oauth.provisioning.requireVerifiedEmail` | boolean | `false` | `AWESOME_AUTH_OAUTH_PROVISIONING_REQUIRE_VERIFIED_EMAIL` |
+| `oauth.provisioning.onEmailMatch` | `conflict`\|`reject`\|`link` | `conflict` | `AWESOME_AUTH_OAUTH_PROVISIONING_ON_EMAIL_MATCH` |
+| `oauth.provisioning.requireVerifiedEmail` | boolean | `true` | `AWESOME_AUTH_OAUTH_PROVISIONING_REQUIRE_VERIFIED_EMAIL` |
+| `oauth.provisioning.allowLinkOnEmailMatch` | boolean | `false` | `AWESOME_AUTH_OAUTH_PROVISIONING_ALLOW_LINK_ON_EMAIL_MATCH` |
+| `oauth.provisioning.linkSecondFactor` | boolean | `false` | `AWESOME_AUTH_OAUTH_PROVISIONING_LINK_SECOND_FACTOR` |
 | `oauth.provisioning.allowedEmailDomains` | string[] | none — every domain | `AWESOME_AUTH_OAUTH_PROVISIONING_ALLOWED_EMAIL_DOMAINS` |
 | `oauth.provisioning.fieldMap` | map | none | — (file-only) |
 
@@ -1048,25 +1050,47 @@ callback.
 
 The reference has no policy: `findOrCreateUser` is abstract and every integrator
 writes the function (`generic-oauth.strategy.ts:169-172`). A deployable product
-cannot ask for a function, so the policy is declared. The defaults reproduce
-what a permissive `findOrCreateUser` does — create missing accounts, link a
-matching address — so a deployment that configures only a provider behaves the
-way the family's demos do.
+cannot ask for a function, so the policy is declared. The defaults are the
+reference's documented `findOrCreateUser` pattern and the imported core's own
+default since its `v0.13.0`: create missing accounts, answer an address another
+account holds with the account conflict (the link is made only after an emailed
+token proves the address), and admit only addresses the provider verified.
 
 | Knob | What it decides |
 |---|---|
 | `autoCreate` | May the callback create an account for a provider identity nothing here knows yet? With `false`, the answer is `403 OAUTH_USER_NOT_PROVISIONED` and accounts come from `/register`, an invitation or an admin. |
-| `onEmailMatch` | The provider account is unknown, but some account already holds the address it asserts. `link` signs that account in and records the binding; `conflict` raises the reference's `OAUTH_ACCOUNT_CONFLICT` — a 302 to `/account-conflict` where the front end drives `/link-request` and `/link-verify`, so the link is made only after an emailed token proves the address; `reject` refuses outright. **`conflict` needs `stores.enable.pendingLinks`** — see below. |
-| `requireVerifiedEmail` | Refuse a profile whose `emailVerified` is not positively true (`403 OAUTH_EMAIL_NOT_VERIFIED`). Most providers send no claim at all, so turning this on for one of them refuses every login through it. **Required on a closed realm narrowed by `allowedEmailDomains`** (RS-19, §20): the domain is matched on the address the provider asserts, so without this an unverified address at your domain signs up. |
+| `onEmailMatch` | The provider account is unknown, but some account already holds the address it asserts. `conflict` (the default) raises the reference's `OAUTH_ACCOUNT_CONFLICT` — a 302 to `/account-conflict` where the front end drives `/link-request` and `/link-verify`, so the link is made only after an emailed token proves the address; `reject` refuses outright; `link` signs that account in and records the binding, and beside a configured provider it is **refused at start (RS-22)** unless `allowLinkOnEmailMatch` is `true` and `requireVerifiedEmail` is on. **`conflict` needs `stores.enable.pendingLinks`** — see below; the SAM template switches it on with a provider. |
+| `requireVerifiedEmail` | Refuse a profile whose `emailVerified` is not positively true (`403 OAUTH_EMAIL_NOT_VERIFIED`). **On by default**: the conflict, a link and a created account are all keyed on the address, and an address the provider did not vouch for proves nothing. Google and GitHub send the claim; a generic provider that sends none is refused on every login until this is turned off explicitly. **Required on a closed realm narrowed by `allowedEmailDomains`** (RS-19, §20): the domain is matched on the address the provider asserts, so without this an unverified address at your domain signs up. |
 | `allowedEmailDomains` | Bare domains, matched case-insensitively on the part after the last `@`, with no subdomain matching. Empty admits every address; non-empty refuses a profile with no address at all. |
+| `allowLinkOnEmailMatch` | The opt-in `onEmailMatch: link` needs beside a configured provider (RS-22). Turn it on only if every configured provider's addresses are yours to trust. |
+| `linkSecondFactor` | On the account-conflict path of `POST /auth/link-verify`, a verified account with a second contact (an enrolled TOTP, or a phone number with SMS delivery) proves it before the provider identity is linked: `403 LINK_SECOND_FACTOR_REQUIRED` with `available2faMethods`; `{"method":"sms"}` sends the code; `{"method","code"}` links (and signs in under `loginAfterLinking`); a wrong code answers `401 LINK_SECOND_FACTOR_INVALID` and burns the token. Magic-link is never offered. An account without a second contact links as before. The core's `Config.LinkSecondFactor` (deviation `link-verify-second-contact`). |
 | `fieldMap` | Fills `firstName`, `lastName`, `phoneNumber` and `role` on an account the callback **creates**, with `profileMap` expressions over the same userinfo document. A key outside that list, or a value that does not compile, refuses the cold start. |
 
 **`onEmailMatch` is a knob rather than a constant on purpose.** Linking by
 address is the account-takeover shape the reference's own store interface warns
 about — two providers can assert one address without representing one person —
-and the imported core's default is to link. Hardcoding either answer would put a
-security posture in a binary where no operator can see it;
+and the reference's README forbids it ("never auto-link two accounts just
+because they share an email"). Hardcoding either answer would put a security
+posture in a binary where no operator can see it;
 [`docs/spec/decisions.md`](spec/decisions.md) D-20 argues the default.
+
+**Linking claims an unverified account.** When `/link-verify` links on the
+conflict path — or the callback links under `link` with a provider-verified
+address — to an account whose address was never verified, the core first
+removes its password, reset token, TOTP, pending email change and sessions, then
+marks the address verified (core deviation `link-claims-an-unverified-account`):
+whoever registered the address first keeps nothing on an account its owner has
+just proven. Under `email.verification.mode: none` (the default) a
+self-registered address counts as verified and the claim never runs, so a realm
+with providers and open registration should run `strict`.
+
+**The `/link-request` mail.** With `email.deliveryWebhook.url` set it is posted
+to the webhook as kind `account-link` (`userId`, `tenantId`, `email`,
+`provider`, `token`, `expiresAt`, `linkBase`, `lang`; the receiver builds the
+link and posts the token to `/link-verify`). Otherwise the mailer sends it with
+the verification template; with neither, the route answers success and sends
+nothing. The cold-start `oauth wiring` line reports `linkTokenDelivery`
+`webhook`, `ses` or `none`.
 
 **`conflict` is the one mode with a store dependency.** Its entire answer to a
 conflict is to *stash* it — address, provider, provider account id — so that the
@@ -1077,7 +1101,9 @@ skips the stash silently: the browser is still sent to
 `/account-conflict?provider=…&code=OAUTH_ACCOUNT_CONFLICT&email=…`, and
 `/link-request` then has nothing to identify. So **`onEmailMatch: conflict` with
 `stores.enable.pendingLinks` off refuses to start** (`RS-11`), naming the mode
-and pointing at the store. `link` and `reject` have no such dependency — but see
+and pointing at the store. The SAM template sets
+`AWESOME_AUTH_STORES_ENABLE_PENDING_LINKS=true` whenever a provider client id is
+set; a document-only deployment enables the store itself. `link` and `reject` have no such dependency — but see
 §8.3 for the other thing that store buys.
 
 ### 8.3 Redirects, and the one rule that refuses to start
@@ -1107,24 +1133,24 @@ deployment; it is reported at every cold start on the `configured knob is not
 wired to the auth core` line (§2), with the path and the remedy. Turn it on and
 the nonce becomes single-use.
 
-### 8.4 What the callback does not do yet
+### 8.4 The second factor on the callback
 
-The reference's callback is 2FA-aware: an account with a second factor is
-redirected to `${redirectTo}/auth/2fa?tempToken=…&methods=…` instead of being
-handed a session (`auth.router.ts:1298-1313`). The imported core has no such
-branch — it issues a session for every account it resolves — and this product
-does not fork the core, so **a federated login skips the second factor a
-password login demands** of an account that enrolled one. Under
-`twoFactor.required` that would be every account, so the two do not combine:
-RS-20 refuses `oauth.providers` beside the policy (§7.1), and the SAM template
-refuses a client id beside `TwoFactorRequired` at changeset time.
+The callback asks what `POST /login` asks: an account with TOTP enrolled, a
+per-user `require2FA`, or `twoFactor.required` is not signed in by a provider.
+The browser is redirected to `<site>/auth/2fa?tempToken=…&methods=…` (plus
+`&code=2FA_SETUP_REQUIRED` when the account must enrol first) with no session
+cookie, and the page completes the step-up as after a password login. This is
+the reference's `handleOAuthLogin` (`auth.router.ts:1298-1313`), built on the
+state's origin and the API prefix rather than on the success redirect (core
+deviation `oauth-2fa-redirect-is-built-on-the-conflict-origin`). `/link-verify`
+with `loginAfterLinking` answers such an account with the `/login` challenge
+body and no session (core `link-verify-asks-for-the-second-factor`).
 
-It is not silent. It is registered as the product deviation
-`oauth-callback-skips-the-second-factor`, so every cold start announces it
-([`docs/deviations.md`](deviations.md)), and `cmd/auth/oauth_test.go` pins both
-halves — that `POST /login` on such an account does answer the challenge, and
-that the callback does not — so the test fails the day upstream grows the
-branch, which is the signal to delete this paragraph and the register entry.
+Before the core's account-linking hardening the callback signed such an account
+in without the factor; that was the product deviation
+`oauth-callback-skips-the-second-factor`, now retired
+([`docs/deviations.md`](deviations.md) §1.1). Under `twoFactor.required`, RS-20
+still refuses `oauth.providers` (§7.1).
 
 ## 9. `idProvider.*`, knob by knob
 

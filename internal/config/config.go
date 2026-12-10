@@ -503,9 +503,11 @@ type OAuthProvisioning struct {
 	AllowedEmailDomains []string `json:"allowedEmailDomains"`
 
 	// OnEmailMatch decides what the callback does when the provider account is
-	// unknown but some account already holds the address it asserts: link the
-	// two (the default), raise the reference's OAUTH_ACCOUNT_CONFLICT so the
-	// link is made only after an emailed token proves the address, or refuse.
+	// unknown but some account already holds the address it asserts: raise the
+	// reference's OAUTH_ACCOUNT_CONFLICT so the link is made only after an
+	// emailed token proves the address (the default, the reference's
+	// documented pattern and the core's own default since v0.13.0), link the
+	// two at once, or refuse.
 	//
 	// It has no counterpart in the schema extract because the reference has no
 	// provisioning at all — the integrator writes findOrCreateUser and decides
@@ -517,8 +519,31 @@ type OAuthProvisioning struct {
 	// a constant (docs/spec/decisions.md D-20).
 	OnEmailMatch string `json:"onEmailMatch"`
 
-	FieldMap             map[string]string `json:"fieldMap"`
-	RequireVerifiedEmail bool              `json:"requireVerifiedEmail"`
+	FieldMap map[string]string `json:"fieldMap"`
+
+	// RequireVerifiedEmail admits only an identity whose provider positively
+	// asserted the address (email_verified true). On by default: an address a
+	// provider did not vouch for proves nothing about who holds it, and it is
+	// what the conflict, the link and the account the callback creates are all
+	// keyed on. A provider that sends no claim is refused with 403
+	// OAUTH_EMAIL_NOT_VERIFIED; a deployment whose provider never sends one
+	// turns it off explicitly.
+	RequireVerifiedEmail bool `json:"requireVerifiedEmail"`
+
+	// AllowLinkOnEmailMatch is the opt-in onEmailMatch: link needs beside a
+	// configured provider (RS-22). Without it the mode is refused: it signs
+	// whoever a provider says holds an address into the account holding it,
+	// with no proof from the account's side. A product knob: the reference has
+	// no provisioning policy at all.
+	AllowLinkOnEmailMatch bool `json:"allowLinkOnEmailMatch"`
+
+	// LinkSecondFactor is the core's Config.LinkSecondFactor: on the conflict
+	// path of POST <prefix>/link-verify, a verified account with a second
+	// contact (an enrolled TOTP, or a phone number with SMS delivery) proves it
+	// before the provider identity is linked; the emailed token proves only the
+	// mailbox. Off by default (the reference has no such step); an account with
+	// no second contact links as before.
+	LinkSecondFactor bool `json:"linkSecondFactor"`
 }
 
 // TwoFactor covers twoFactor.* (spec §1.8). The 2FA feature flag itself stays
@@ -1258,17 +1283,21 @@ func Defaults() *Config {
 		},
 		SMS: SMS{CodeTTLMinutes: 10},
 		// The provisioning policy defaults to what the imported core does with
-		// no policy at all (auth.DefaultOAuthProvisioning): create an account
-		// for an identity nothing knows yet, and link an address a provider
-		// asserts to the account that already holds it. Spelling it out here
-		// rather than leaving the zero value is what keeps "configure a
-		// provider and nothing else" working: an explicit policy is taken at
-		// its word by the core, and a zero AutoCreate would turn every first
-		// login into 403 OAUTH_USER_NOT_PROVISIONED.
+		// no policy at all (auth.DefaultOAuthProvisioning, since v0.13.0): create
+		// an account for an identity nothing knows yet, and answer an address
+		// another account already holds with the account conflict, so the link
+		// is made only after an emailed token proves the address (D-20). Only a
+		// provider-verified address is admitted. Spelling it out here rather
+		// than leaving the zero value is what keeps "configure a provider and
+		// nothing else" working: an explicit policy is taken at its word by the
+		// core, and a zero AutoCreate would turn every first login into 403
+		// OAUTH_USER_NOT_PROVISIONED. conflict needs stores.enable.pendingLinks
+		// (RS-11), which the SAM template switches on with a provider.
 		OAuth: OAuth{
 			Provisioning: OAuthProvisioning{
-				AutoCreate:   true,
-				OnEmailMatch: OAuthEmailMatchLink,
+				AutoCreate:           true,
+				OnEmailMatch:         OAuthEmailMatchConflict,
+				RequireVerifiedEmail: true,
 			},
 		},
 		// The lockout's default is ten failed checks per account per UTC day:

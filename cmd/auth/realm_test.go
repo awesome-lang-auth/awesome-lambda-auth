@@ -411,16 +411,18 @@ func TestTwoFactorOptionsCarryThePolicy(t *testing.T) {
 // narrowed shape, end to end. On b20ef56 a closed realm narrowed to
 // example.test signed up a stranger whose provider asserted
 // stranger@example.test with email_verified false: the core matches the domain
-// on the asserted address, and oauth.provisioning.requireVerifiedEmail is off
-// by default. That configuration no longer starts. With verification required
-// it does, the same assertion is refused and creates nobody, and a verified
-// address at the domain still signs up — the realm the two knobs are for.
+// on the asserted address, and oauth.provisioning.requireVerifiedEmail was off
+// by default (it is on by default since). That configuration — now written
+// out — no longer starts. With verification required it does, the same
+// assertion is refused and creates nobody, and a verified address at the
+// domain still signs up — the realm the two knobs are for.
 func TestClosedRealmRefusesAnUnverifiedAddressAtAnAllowedDomain(t *testing.T) {
 	t.Parallel()
 	p := newFakeOAuthProvider(t)
 	p.setProfile(`{"sub":"stranger-1","email":"stranger@example.test","email_verified":false,"name":"Stranger"}`)
 	doc := oauthDoc(p)
 	provisioningDoc(doc)["allowedEmailDomains"] = []any{"example.test"}
+	provisioningDoc(doc)["requireVerifiedEmail"] = false
 
 	_, err := New(context.Background(), Options{
 		Getenv: envFunc(oauthEnv(t, doc, "AWESOME_AUTH_REGISTRATION_CLOSED", "true")),

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-lambda-go/events"
 	auth "github.com/nik2208/awesome-go-auth"
@@ -615,29 +616,34 @@ func TestOAuthAccountConflictStashesAndRedirects(t *testing.T) {
 	}
 }
 
-// TestOAuthCallbackIssuesASessionEvenForATwoFactorAccount pins an upstream gap,
-// deliberately and with the divergence stated.
+// TestOAuthCallbackAsksATwoFactorAccountForTheFactor: the callback is
+// 2FA-aware, as the reference's is (handleOAuthLogin, auth.router.ts:1987). An
+// account whose POST /login answers the second-factor challenge is not signed
+// in by a provider either: the browser is 302'd to the 2FA page with the
+// step-up token and the methods it can present, and no session cookie is set.
+// Until the imported core's account-linking hardening the callback issued a
+// session regardless (the retired deviation
+// oauth-callback-skips-the-second-factor).
 //
-// The reference's callback is 2FA-aware: an account with a second factor is
-// 302'd to `${redirectTo}/auth/2fa?tempToken=<jwt>&methods=<list>` instead of
-// being handed a session (auth.router.ts:1298-1313, wire-contract.md §3). The
-// imported core has no such branch — OAuthComplete issues a session for every
-// account it resolves — and this product does not fork the core, so a federated
-// login skips the second factor that a password login demands.
-//
-// The test asserts both halves so the gap cannot be mistaken for a missing
-// feature in this deployment: POST /login on the same account does answer the
-// challenge, and the callback does not. When upstream grows the branch this
-// fails, and that is the signal to delete it and the paragraph in oauth.go.
-func TestOAuthCallbackIssuesASessionEvenForATwoFactorAccount(t *testing.T) {
+// The test asserts both halves: POST /login on the same account answers the
+// challenge, and so does the callback.
+func TestOAuthCallbackAsksATwoFactorAccountForTheFactor(t *testing.T) {
 	t.Parallel()
 	p := newFakeOAuthProvider(t)
 	stores := newOAuthStores()
 	app := newOAuthApp(t, oauthDoc(p), stores)
 
 	userID := registerAccount(t, app, testOAuthEmail)
-	if err := stores.users.UpdateTOTPSecret(context.Background(), userID, "", "JBSWY3DPEHPK3PXP", true); err != nil {
+	ctx := context.Background()
+	if err := stores.users.UpdateTOTPSecret(ctx, userID, "", "JBSWY3DPEHPK3PXP", true); err != nil {
 		t.Fatalf("enable TOTP on the account: %v", err)
+	}
+	// The provider identity is already the account's: the callback resolves it
+	// by link, not through the account conflict of the default policy.
+	if err := stores.users.LinkedAccounts().Save(ctx, auth.OAuthLinkedAccount{
+		ID: "lnk_2fa", UserID: userID, Provider: testProvider, ProviderID: "acme-7", Email: testOAuthEmail, CreatedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("link the provider identity: %v", err)
 	}
 
 	login := invoke(t, app, http.MethodPost, "/auth/login", jsonHeaders(), nil, registerBody(testOAuthEmail))
@@ -652,21 +658,94 @@ func TestOAuthCallbackIssuesASessionEvenForATwoFactorAccount(t *testing.T) {
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("callback status = %d, want 302 (body %s)", resp.StatusCode, resp.Body)
 	}
-	loc := location(t, resp)
-	if strings.Contains(loc, "tempToken") {
-		t.Fatalf(`the callback now redirects with a tempToken (%q).
+	loc, err := url.Parse(location(t, resp))
+	if err != nil {
+		t.Fatalf("parse Location: %v", err)
+	}
+	if got := loc.Scheme + "://" + loc.Host + loc.Path; got != testSiteURL+"/auth/2fa" {
+		t.Errorf("Location = %q, want the 2FA page %s/auth/2fa", loc.String(), testSiteURL)
+	}
+	if loc.Query().Get("tempToken") == "" || !strings.HasPrefix(loc.Query().Get("methods"), "totp") {
+		t.Errorf("Location = %q, want a tempToken and methods starting with totp", loc.String())
+	}
+	if got := sessionCookies(resp); len(got) > 0 {
+		t.Errorf("the callback set session cookies for a 2FA-gated account: %v", got)
+	}
+}
 
-That is the reference's 2FA branch (auth.router.ts:1298-1313), and it means the
-imported core grew it. Delete this test and the "what the callback does not do"
-paragraph in cmd/auth/oauth.go, and write the real assertion: 302 to
-<redirectTo>/auth/2fa?tempToken=<jwt>&methods=<comma-joined>, no session
-cookies.`, loc)
+// TestAccountConflictMailGoesThroughTheDeliveryWebhook: a realm whose mail
+// leaves only through the delivery webhook (no mailer) carries the conflict
+// flow end to end. The callback answers the conflict, POST /link-request from
+// the conflict page posts exactly one account-link delivery to the receiver,
+// and the token it carries completes the link. Before the core's account-link
+// kind the route answered success and sent nothing.
+func TestAccountConflictMailGoesThroughTheDeliveryWebhook(t *testing.T) {
+	t.Parallel()
+	p := newFakeOAuthProvider(t)
+	rec := newWebhookReceiver(t)
+	stores := newOAuthStores()
+	app, err := New(context.Background(), Options{
+		Getenv:     envFunc(webhookEnv(oauthEnv(t, oauthDoc(p)), rec.srv.URL)),
+		Logger:     discardLogger(),
+		Stores:     stores.factory(),
+		HTTPClient: rec.srv.Client(),
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
 	}
-	if loc != testSiteURL {
-		t.Errorf("Location = %q, want %q", loc, testSiteURL)
+	t.Cleanup(app.Close)
+	userID := registerAccount(t, app, testOAuthEmail)
+
+	conflict := signIn(t, app, p, nil)
+	if conflict.StatusCode != http.StatusFound || !strings.Contains(location(t, conflict), "/auth/account-conflict?") {
+		t.Fatalf("callback answered %d %q, want the conflict redirect under the default policy", conflict.StatusCode, location(t, conflict))
 	}
-	if cookieValue(t, resp, auth.AccessTokenCookieName) == "" {
-		t.Errorf("the callback issued no session cookie, which is neither this build's behaviour nor the reference's: %v", resp.Cookies)
+
+	// The conflict page posts from the browser, so the double-submit CSRF pair
+	// the redirect set travels with it, as it would there.
+	csrf := cookieValue(t, conflict, "csrf-token")
+	if csrf == "" {
+		t.Fatalf("the conflict redirect set no csrf-token cookie: %v", conflict.Cookies)
+	}
+	browser := func(extra ...string) map[string]string {
+		return jsonHeaders(append([]string{"X-CSRF-Token", csrf}, extra...)...)
+	}
+	jar := []string{"csrf-token=" + csrf}
+
+	before := len(rec.deliveries())
+	resp := invoke(t, app, http.MethodPost, "/auth/link-request", browser("Origin", testSiteURL), jar,
+		fmt.Sprintf(`{"email":%q,"provider":%q,"emailLang":"it"}`, testOAuthEmail, testProvider))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("link-request status = %d (body %s)", resp.StatusCode, resp.Body)
+	}
+	got := rec.deliveries()[before:]
+	if len(got) != 1 {
+		t.Fatalf("the receiver got %d deliveries for one link-request, want exactly one", len(got))
+	}
+	d := got[0]
+	if d.request.Kind != auth.DeliveryKindAccountLink || d.headers.Get("X-Webhook-Event") != "delivery.account-link" {
+		t.Fatalf("delivery kind %q event %q, want account-link", d.request.Kind, d.headers.Get("X-Webhook-Event"))
+	}
+	if d.headers.Get("X-Webhook-Signature") == "" {
+		t.Error("the account-link delivery is unsigned")
+	}
+	var link auth.AccountLinkDelivery
+	if err := json.Unmarshal(d.request.Delivery, &link); err != nil {
+		t.Fatalf("decode the delivery: %v", err)
+	}
+	if link.Email != testOAuthEmail || link.Provider != testProvider || link.UserID != userID || link.Lang != "it" {
+		t.Errorf("delivery = %+v, want the account %s, the provider and the language", link, userID)
+	}
+	if link.LinkBase != testSiteURL+"/auth" || len(link.Token) != 64 || !link.ExpiresAt.After(time.Now()) {
+		t.Errorf("delivery = %+v, want linkBase %s/auth, a 64-character token and a future expiry", link, testSiteURL)
+	}
+
+	verify := invoke(t, app, http.MethodPost, "/auth/link-verify", browser(), jar, fmt.Sprintf(`{"token":%q}`, link.Token))
+	if verify.StatusCode != http.StatusOK {
+		t.Fatalf("link-verify with the delivered token answered %d (body %s)", verify.StatusCode, verify.Body)
+	}
+	if bound, err := stores.users.LinkedAccounts().FindByProvider(context.Background(), testProvider, "acme-7"); err != nil || bound.UserID != userID {
+		t.Errorf("the provider identity is not bound to the account: %+v, %v", bound, err)
 	}
 }
 
@@ -1057,5 +1136,65 @@ func TestPendingLinksOffCostsTheReplayDefenceAndSaysSo(t *testing.T) {
 		if gap.Path == "stores.enable.pendingLinks" {
 			t.Errorf("no provider is configured and the store was still reported: %+v", gap)
 		}
+	}
+}
+
+// TestLinkVerifyAsksTheSecondContactWhenTheRealmSaysSo: oauth.provisioning.
+// linkSecondFactor is the core's Config.LinkSecondFactor (OR-88 of the TAP
+// platform): on the conflict path, an account with an enrolled authenticator
+// proves it before the provider identity is linked.
+func TestLinkVerifyAsksTheSecondContactWhenTheRealmSaysSo(t *testing.T) {
+	t.Parallel()
+	p := newFakeOAuthProvider(t)
+	rec := newWebhookReceiver(t)
+	stores := newOAuthStores()
+	doc := oauthDoc(p)
+	doc["oauth"].(map[string]any)["provisioning"] = map[string]any{"linkSecondFactor": true}
+	app, err := New(context.Background(), Options{
+		Getenv:     envFunc(webhookEnv(oauthEnv(t, doc), rec.srv.URL)),
+		Logger:     discardLogger(),
+		Stores:     stores.factory(),
+		HTTPClient: rec.srv.Client(),
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(app.Close)
+	userID := registerAccount(t, app, testOAuthEmail)
+	if err := stores.users.UpdateTOTPSecret(context.Background(), userID, "", "JBSWY3DPEHPK3PXP", true); err != nil {
+		t.Fatal(err)
+	}
+
+	conflict := signIn(t, app, p, nil)
+	csrf := cookieValue(t, conflict, "csrf-token")
+	browser := func(extra ...string) map[string]string {
+		return jsonHeaders(append([]string{"X-CSRF-Token", csrf}, extra...)...)
+	}
+	jar := []string{"csrf-token=" + csrf}
+	before := len(rec.deliveries())
+	resp := invoke(t, app, http.MethodPost, "/auth/link-request", browser("Origin", testSiteURL), jar,
+		fmt.Sprintf(`{"email":%q,"provider":%q}`, testOAuthEmail, testProvider))
+	if resp.StatusCode != http.StatusOK || len(rec.deliveries()) != before+1 {
+		t.Fatalf("link-request status = %d, deliveries %d", resp.StatusCode, len(rec.deliveries())-before)
+	}
+	var link auth.AccountLinkDelivery
+	if err := json.Unmarshal(rec.deliveries()[before].request.Delivery, &link); err != nil {
+		t.Fatal(err)
+	}
+
+	verify := invoke(t, app, http.MethodPost, "/auth/link-verify", browser(), jar, fmt.Sprintf(`{"token":%q}`, link.Token))
+	if verify.StatusCode != http.StatusForbidden || !strings.Contains(verify.Body, auth.CodeLinkSecondFactorRequired) {
+		t.Fatalf("link-verify answered %d (body %s), want 403 %s", verify.StatusCode, verify.Body, auth.CodeLinkSecondFactorRequired)
+	}
+	if _, err := stores.users.LinkedAccounts().FindByProvider(context.Background(), testProvider, "acme-7"); err == nil {
+		t.Fatal("linked before the second factor")
+	}
+	verify = invoke(t, app, http.MethodPost, "/auth/link-verify", browser(), jar,
+		fmt.Sprintf(`{"token":%q,"method":"totp","code":%q}`, link.Token, totpCodeNow(t, "JBSWY3DPEHPK3PXP")))
+	if verify.StatusCode != http.StatusOK {
+		t.Fatalf("link-verify with the code answered %d (body %s)", verify.StatusCode, verify.Body)
+	}
+	if bound, err := stores.users.LinkedAccounts().FindByProvider(context.Background(), testProvider, "acme-7"); err != nil || bound.UserID != userID {
+		t.Errorf("the provider identity is not bound to the account: %+v, %v", bound, err)
 	}
 }

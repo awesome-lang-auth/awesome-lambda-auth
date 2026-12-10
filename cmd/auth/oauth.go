@@ -55,16 +55,18 @@ import (
 // token proves the address) or reject. docs/spec/decisions.md D-20 argues the
 // default.
 //
-// ── what the callback does not do ────────────────────────────────────────────
+// ── the second factor ────────────────────────────────────────────────────────
 //
-// The reference's callback has a second-factor branch: a user with 2FA enabled
-// is 302'd to `${redirectTo}/auth/2fa?tempToken=…&methods=…` instead of being
-// handed a session (auth.router.ts:1298-1313). The imported core has no such
-// branch — OAuthComplete issues a session for every account it resolves — and
-// this product does not fork the core, so a 2FA-enabled account that signs in
-// through a provider is signed in without presenting its second factor. It is
-// pinned by TestOAuthCallbackIssuesASessionEvenForATwoFactorAccount so the day
-// upstream grows the branch, that test fails and this paragraph comes out.
+// The callback asks for the second factor the way POST /login does: an account
+// with TOTP enrolled, a per-user require2FA, or twoFactor.required is 302'd to
+// `<site>/auth/2fa?tempToken=…&methods=…` with no session, the reference's
+// handleOAuthLogin (auth.router.ts:1987). The imported core grew that branch
+// with its account-linking hardening; before it the callback signed such an
+// account in without the factor (the retired deviation
+// oauth-callback-skips-the-second-factor). RS-20 still refuses oauth.providers
+// beside twoFactor.required: lifting it is a decision of its own (D-27), not a
+// consequence of the core's change. TestOAuthCallbackAsksATwoFactorAccountForTheFactor
+// pins the branch.
 //
 // ── the shared origin list ───────────────────────────────────────────────────
 //
@@ -150,16 +152,21 @@ func oauthOptions(cfg *config.Config, users auth.UserStore, deliver *delivery, l
 			wiring.PendingLinks = provider.PendingLinks()
 		}
 	}
-	// DeliverLinkToken is wired whenever a mail transport exists, so POST
+	// DeliverLinkToken is wired whenever a transport exists, so POST
 	// /link-request sends the verification mail instead of storing a token
-	// nobody receives. With no mailer it is nil, and the route still answers
-	// success without sending anything — which is what the reference does with
-	// no transport configured, so the fallback is not a degradation but the
-	// unconfigured behaviour. The delivery webhook has no seam for this mail
-	// (auth.DeliveryWebhook posts the five credential kinds and nothing else),
-	// so a webhook-only deployment is in the "none" branch here.
+	// nobody receives. The delivery webhook, when configured, is the sender for
+	// this mail as for every other credential mail (kind account-link, the
+	// core's DeliveryWebhook.SendAccountLink); otherwise the mailer renders it
+	// with the verification template. With neither it is nil, and the route
+	// still answers success without sending anything — which is what the
+	// reference does with no transport configured, so the fallback is not a
+	// degradation but the unconfigured behaviour.
 	delivery := "none — POST /link-request stores the token and answers success without sending mail"
-	if deliver != nil && deliver.mail != nil {
+	switch {
+	case deliver != nil && deliver.webhook != nil:
+		wiring.DeliverLinkToken = scrubbedSender(deliver.webhook.SendAccountLink, deliver.webhook.URL)
+		delivery = "webhook"
+	case deliver != nil && deliver.mail != nil:
 		wiring.DeliverLinkToken = deliver.deliverLinkToken
 		delivery = "ses"
 	}
@@ -197,7 +204,10 @@ func oauthOptions(cfg *config.Config, users auth.UserStore, deliver *delivery, l
 		slog.Bool("pendingLinks", wiring.PendingLinks != nil),
 		slog.String("linkTokenDelivery", delivery))
 
-	return []auth.Option{auth.WithOAuth(wiring)}, nil
+	return []auth.Option{
+		auth.WithOAuth(wiring),
+		auth.WithLinkSecondFactor(cfg.OAuth.Provisioning.LinkSecondFactor),
+	}, nil
 }
 
 // oauthProviders maps oauth.providers onto the core's registry, in name order

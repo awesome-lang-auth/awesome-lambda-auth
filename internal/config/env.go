@@ -223,6 +223,8 @@ func envBindings() []envBinding {
 		envList("AWESOME_AUTH_OAUTH_PROVISIONING_ALLOWED_EMAIL_DOMAINS", "oauth.provisioning.allowedEmailDomains", func(c *Config, v []string) { c.OAuth.Provisioning.AllowedEmailDomains = v }),
 		envBool("AWESOME_AUTH_OAUTH_PROVISIONING_REQUIRE_VERIFIED_EMAIL", "oauth.provisioning.requireVerifiedEmail", func(c *Config, v bool) { c.OAuth.Provisioning.RequireVerifiedEmail = v }),
 		envString("AWESOME_AUTH_OAUTH_PROVISIONING_ON_EMAIL_MATCH", "oauth.provisioning.onEmailMatch", func(c *Config, v string) { c.OAuth.Provisioning.OnEmailMatch = v }),
+		envBool("AWESOME_AUTH_OAUTH_PROVISIONING_ALLOW_LINK_ON_EMAIL_MATCH", "oauth.provisioning.allowLinkOnEmailMatch", func(c *Config, v bool) { c.OAuth.Provisioning.AllowLinkOnEmailMatch = v }),
+		envBool("AWESOME_AUTH_OAUTH_PROVISIONING_LINK_SECOND_FACTOR", "oauth.provisioning.linkSecondFactor", func(c *Config, v bool) { c.OAuth.Provisioning.LinkSecondFactor = v }),
 
 		// §1.8 two-factor. The two policy knobs are [new] and follow the
 		// domain's own spelling, AWESOME_AUTH_2FA_, which the spec gave its one

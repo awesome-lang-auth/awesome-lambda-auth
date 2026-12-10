@@ -150,6 +150,16 @@ const (
 	// says. A product rule: the reference has neither knob.
 	RuleClosedRegistrationDualRead = "RS-21"
 
+	// RuleOAuthEmailLink refuses oauth.provisioning.onEmailMatch: link beside a
+	// configured provider unless oauth.provisioning.allowLinkOnEmailMatch opts
+	// in and requireVerifiedEmail is on. link binds an identity a provider
+	// asserts to the account that already holds the address, with no proof
+	// from the account's side: the account-takeover shape the reference's own
+	// store interface warns about (user-store.interface.ts:105-119) and its
+	// README forbids ("never auto-link two accounts just because they share an
+	// email"). A product rule: the reference has no provisioning policy.
+	RuleOAuthEmailLink = "RS-22"
+
 	// RuleSchemaVersion is not in the §2 table because §4 states it separately:
 	// a document whose major version this build does not know refuses to start
 	// with the same posture as any §2 rule.

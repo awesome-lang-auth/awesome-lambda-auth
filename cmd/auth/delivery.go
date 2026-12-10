@@ -33,9 +33,10 @@ import (
 // the reference's five send-callback functions, which are in-process code a
 // configuration document cannot express (config-schema.md §3.8), and it is what
 // a deployment whose transport is neither mail nor SMS — or is not reachable
-// from a Lambda — wires. The mailer and sms blocks then cover only what the
-// webhook has no seam for: the email-changed notice and the OAuth link-token
-// mail, both of which still go through the mailer when one is configured.
+// from a Lambda — wires. The OAuth link-token mail of POST /link-request goes
+// through it too, as kind account-link (oauth.go). The mailer and sms blocks
+// then cover only what the webhook has no seam for: the email-changed notice,
+// which still goes through the mailer when one is configured.
 //
 // Without a webhook, the mailer block selects SES for the four mail seams and
 // the notice, and the sms block selects SNS for the fifth.

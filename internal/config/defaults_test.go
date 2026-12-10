@@ -55,13 +55,18 @@ func TestDefaultsMatchSpec(t *testing.T) {
 		// §1.6 SMS
 		{"sms.codeTtlMinutes", c.SMS.CodeTTLMinutes, 10},
 
-		// §1.7 OAuth provisioning — the policy the imported core applies with no
-		// policy at all (auth.DefaultOAuthProvisioning), spelled out because an
-		// explicit policy is taken at its word and a zero AutoCreate would
-		// refuse every first login through a provider.
+		// §1.7 OAuth provisioning — the reference's documented findOrCreateUser
+		// pattern and the imported core's own default since v0.13.0
+		// (auth.DefaultOAuthProvisioning): create an account for an identity
+		// nothing knows, and answer an address another account holds with the
+		// account conflict, never a link (D-20). Spelled out because an explicit
+		// policy is taken at its word and a zero AutoCreate would refuse every
+		// first login through a provider. Only a provider-verified address is
+		// accepted; link is an opt-in (RS-22).
 		{"oauth.provisioning.autoCreate", c.OAuth.Provisioning.AutoCreate, true},
-		{"oauth.provisioning.onEmailMatch", c.OAuth.Provisioning.OnEmailMatch, OAuthEmailMatchLink},
-		{"oauth.provisioning.requireVerifiedEmail", c.OAuth.Provisioning.RequireVerifiedEmail, false},
+		{"oauth.provisioning.onEmailMatch", c.OAuth.Provisioning.OnEmailMatch, OAuthEmailMatchConflict},
+		{"oauth.provisioning.requireVerifiedEmail", c.OAuth.Provisioning.RequireVerifiedEmail, true},
+		{"oauth.provisioning.allowLinkOnEmailMatch", c.OAuth.Provisioning.AllowLinkOnEmailMatch, false},
 
 		// §1.8 two-factor. The two policy knobs are [new]; off is the core's
 		// own default and the reference's behaviour without a stored setting.

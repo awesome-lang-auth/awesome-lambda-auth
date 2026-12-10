@@ -165,28 +165,6 @@ func WireDeviations() []WireDeviation {
 			Spec: "docs/spec/config-schema.md §1.18; docs/config-reference.md §12, §16 and §17; upstream deviation docs-routes-are-opt-in",
 		},
 		{
-			ID:      "oauth-callback-skips-the-second-factor",
-			Surface: "GET <prefix>/oauth/{provider}/callback, for an account with a second factor enabled",
-			Behaviour: "The callback issues a session and redirects, for every account it resolves. " +
-				"An account whose POST /login answers the second-factor challenge is signed in " +
-				"through a provider without presenting one. Under twoFactor.required it would be every " +
-				"account, so that combination does not start: RS-20 refuses oauth.providers beside the policy.",
-			Reference: "The callback is 2FA-aware: such an account is redirected to " +
-				"${redirectTo}/auth/2fa?tempToken=<jwt>&methods=<list> with no session issued " +
-				"(src/router/auth.router.ts:1298-1313).",
-			Why: "Not a decision this product made: the imported core's OAuthComplete has no " +
-				"second-factor branch, and the rule against forking the core stands. It is " +
-				"registered rather than left in a comment because wiring oauth.providers is what " +
-				"makes it reachable at all -- before P4 the route answered the not-configured stub -- " +
-				"and an operator whose accounts enrol a factor has to learn this from the cold-start log " +
-				"rather than from an incident. Nothing in front of the callback can turn its session into " +
-				"a challenge, which is why the deployment-wide policy refuses the provider instead of " +
-				"gating the route (RS-20, docs/spec/decisions.md D-27). cmd/auth/oauth_test.go " +
-				"TestOAuthCallbackIssuesASessionEvenForATwoFactorAccount fails the day upstream " +
-				"grows the branch, which is when this entry is retired and RS-20 can let providers back in.",
-			Spec: "docs/spec/wire-contract.md §3 (the tempToken) and §4; docs/config-reference.md §7.1 and §8.4",
-		},
-		{
 			ID: "rate-limited-routes-answer-429",
 			Surface: "every route named in rateLimit.scope -- by default POST <prefix>/login, POST <prefix>/forgot-password, " +
 				"POST <prefix>/magic-link/send, POST <prefix>/magic-link/verify, POST <prefix>/sms/send, " +
