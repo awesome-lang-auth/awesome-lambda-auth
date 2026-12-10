@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -189,5 +190,52 @@ func TestEmailVerificationModeIsNoLongerAnUnwiredKnob(t *testing.T) {
 		if noMailGap != tc.wantNoMail {
 			t.Errorf("%s: no-delivery gap reported = %v, want %v", tc.name, noMailGap, tc.wantNoMail)
 		}
+	}
+}
+
+// The consumer realm delivers through email.deliveryWebhook, not the mailer:
+// under strict, the registration must POST exactly one email-verification
+// delivery to the receiver, carrying the recipient, a token and the link base,
+// and that token is what unlocks the login.
+func TestEmailVerificationStrictRegistrationPostsTheWebhook(t *testing.T) {
+	t.Parallel()
+	rec := newWebhookReceiver(t)
+	env := webhookEnv(with(baseEnv(), "AWESOME_AUTH_EMAIL_VERIFICATION_MODE", config.EmailVerificationStrict), rec.srv.URL+capabilityPath)
+	d := newDeliveryAppWith(t, env, func(o *Options) { o.HTTPClient = rec.srv.Client() })
+	bearer := jsonHeaders(auth.AuthStrategyHeader, auth.AuthStrategyBearer)
+	const email = "strict-hook@example.test"
+
+	reg := invoke(t, d.app, http.MethodPost, "/auth/register", bearer, nil, registerBody(email))
+	if reg.StatusCode != http.StatusCreated {
+		t.Fatalf("register status = %d, want 201 (body %s)", reg.StatusCode, reg.Body)
+	}
+	posted := rec.deliveries()
+	if len(posted) != 1 || posted[0].request.Kind != auth.DeliveryKindEmailVerification {
+		kinds := make([]string, 0, len(posted))
+		for _, p := range posted {
+			kinds = append(kinds, p.request.Kind)
+		}
+		t.Fatalf("strict: the registration posted %v, want one %s delivery", kinds, auth.DeliveryKindEmailVerification)
+	}
+	var delivery auth.EmailVerificationDelivery
+	if err := json.Unmarshal(posted[0].request.Delivery, &delivery); err != nil {
+		t.Fatalf("decode delivery: %v", err)
+	}
+	if delivery.Email != email || delivery.Token == "" {
+		t.Fatalf("strict: the delivery went to %q with token %q, want %q and a token", delivery.Email, delivery.Token, email)
+	}
+	if delivery.LinkBase == "" {
+		t.Fatal("strict: the registration delivery has no link base, so the receiver cannot build the verify-email link")
+	}
+
+	if login := invoke(t, d.app, http.MethodPost, "/auth/login", bearer, nil, loginBody(email, testPassword)); login.StatusCode != http.StatusForbidden {
+		t.Fatalf("strict: a fresh login answered %d %s, want 403", login.StatusCode, login.Body)
+	}
+	verify := invoke(t, d.app, http.MethodGet, "/auth/verify-email?token="+url.QueryEscape(delivery.Token), jsonHeaders(), nil, "")
+	if verify.StatusCode != http.StatusOK {
+		t.Fatalf("verify-email status = %d (body %s)", verify.StatusCode, verify.Body)
+	}
+	if login := invoke(t, d.app, http.MethodPost, "/auth/login", bearer, nil, loginBody(email, testPassword)); login.StatusCode != http.StatusOK {
+		t.Fatalf("strict: login after the webhook-delivered link = %d (body %s), want 200", login.StatusCode, login.Body)
 	}
 }
