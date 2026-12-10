@@ -8,6 +8,38 @@ under [Unreleased].
 
 ## [Unreleased]
 
+### Changed — account linking (acts on upgrade)
+
+- **`oauth.provisioning.onEmailMatch` defaults to `conflict`, and
+  `requireVerifiedEmail` to `true`.** A provider identity whose address another
+  account holds is no longer signed straight into that account: the callback
+  302s to `/account-conflict`, and the link is made after the emailed
+  `/link-request` token proves the address — the reference's documented pattern
+  and the core's own default since its `v0.13.0` (D-20, superseded on the
+  default). An identity whose provider did not assert `email_verified: true` is
+  refused with `403 OAUTH_EMAIL_NOT_VERIFIED`; a generic provider that sends no
+  claim needs `requireVerifiedEmail: false` written out. `conflict` needs
+  `stores.enable.pendingLinks` (RS-11): the SAM template now sets
+  `AWESOME_AUTH_STORES_ENABLE_PENDING_LINKS=true` with any provider client id,
+  and a document-only deployment with a provider enables it itself or names
+  another mode.
+- **`onEmailMatch: link` beside a provider refuses to start (RS-22)** unless
+  `oauth.provisioning.allowLinkOnEmailMatch` (new,
+  `AWESOME_AUTH_OAUTH_PROVISIONING_ALLOW_LINK_ON_EMAIL_MATCH`) is `true` and
+  `requireVerifiedEmail` is on.
+- **awesome-go-auth re-pinned to its account-linking hardening** (pseudo-version
+  until the release tag): the OAuth callback asks a 2FA-gated account for the
+  factor (302 to `<site>/auth/2fa?tempToken=…&methods=…`, no session), so the
+  product deviation `oauth-callback-skips-the-second-factor` is retired (RS-20
+  stays); `/link-verify` with `loginAfterLinking` answers such an account with
+  the `/login` challenge; linking on a proof of the address claims an
+  unverified account (its password, TOTP, pending email change and sessions are
+  removed first). Indexed in `docs/deviations.md` §3.
+- **The `/link-request` mail goes through the delivery webhook** when one is
+  configured, as kind `account-link`; a webhook-only realm used to answer the
+  route with success and send nothing. The cold-start `oauth wiring` line
+  reports `linkTokenDelivery: webhook`.
+
 ### Added
 
 - **The four options of `awesome-go-auth` `v0.16.0` are configurable**, each off

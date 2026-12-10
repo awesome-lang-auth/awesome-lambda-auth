@@ -232,14 +232,14 @@ func checkRS22OAuthEmailLink(c *Config, d *diagnostics) {
 //     the other mails keep their transport, and the console accepts a session
 //     that came through POST <prefix>/login and its TOTP code. Not refused
 //     here.
-//   - Refused here, because nothing can stand in front of it: the OAuth
-//     callback. The core's OAuthComplete issues the session for every
-//     account it resolves and the adapter sets the cookies on the 302; the
-//     reference's 2FA branch does not exist there (product deviation
-//     oauth-callback-skips-the-second-factor), and a gate on
-//     the callback could only refuse every federated sign-in, which is the
-//     same deployment with oauth.providers removed and a 403 where the
-//     operator expected a login. So a configured provider is refused.
+//   - Refused here: the OAuth callback. When this rule was written the
+//     core's OAuthComplete issued the session for every account it resolved
+//     (the retired product deviation oauth-callback-skips-the-second-factor)
+//     and a gate on the callback could only refuse every federated sign-in.
+//     The core's account-linking hardening gave the callback the reference's
+//     2FA branch, which under the policy challenges every account; the
+//     refusal is kept until lifting it is decided on its own (D-27), because
+//     it changes what a twoFactor.required realm admits.
 //
 // And two credentials die with the console's login: admin.rootUser and
 // admin.bootstrapSecret are accepted at POST <admin>/login and nowhere else
@@ -267,8 +267,8 @@ func checkRS20TwoFactorRequiredSignIn(c *Config, d *diagnostics) {
 	}
 	if len(c.OAuth.Providers) > 0 {
 		d.errf(RuleTwoFactorRequiredSignIn, "oauth.providers",
-			fmt.Sprintf("twoFactor.required is on, and the OAuth callback of %s completes a sign-in with a session and no second factor, whatever the account: "+
-				"the imported core has no second-factor step after the callback, so a federated login would walk around the policy POST <prefix>/login enforces",
+			fmt.Sprintf("twoFactor.required is on beside the OAuth provider(s) %s: a realm under the policy does not offer federated sign-in "+
+				"-- until the core's account-linking hardening the callback completed with a session and no second factor, and admitting providers beside the policy now that it asks is a decision of its own (D-27)",
 				strings.Join(sortedKeys(c.OAuth.Providers), ", ")),
 			"remove oauth.providers from a realm whose policy is that every session proved two factors, or set twoFactor.required: false and rely on the provider's own second factor")
 	}

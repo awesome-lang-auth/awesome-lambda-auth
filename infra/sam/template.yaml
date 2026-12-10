@@ -624,7 +624,8 @@ Parameters:
   # Empty client id = provider off. Setting one also switches
   # AWESOME_AUTH_STORES_ENABLE_LINKED_ACCOUNTS on, because that store is where
   # the callback binds a provider identity to an account and RS-11 refuses a
-  # provider without it.
+  # provider without it, and AWESOME_AUTH_STORES_ENABLE_PENDING_LINKS, where
+  # the default onEmailMatch (conflict) stashes the conflict.
   #
   # The Rules section below refuses the parameter combinations that would deploy
   # a stack whose cold start then fails: a provider without PublicUrl (always,
@@ -2923,10 +2924,13 @@ Resources:
           # start, so this line is what keeps a provider-configured stack
           # startable — it is set here rather than left to the operator because
           # the store is a consequence of configuring a provider, not a separate
-          # decision. stores.enable.pendingLinks is a separate decision and stays
-          # document-only: it buys the single-use state nonce, and RS-11 requires
-          # it only for oauth.provisioning.onEmailMatch: conflict.
+          # decision. stores.enable.pendingLinks is switched on with it for the
+          # same reason: the default oauth.provisioning.onEmailMatch, conflict,
+          # stashes the account conflict there for POST /link-request, and RS-11
+          # refuses conflict without the store. It also buys the single-use
+          # state nonce.
           AWESOME_AUTH_STORES_ENABLE_LINKED_ACCOUNTS: !If [HasAnyOAuthProvider, 'true', !Ref 'AWS::NoValue']
+          AWESOME_AUTH_STORES_ENABLE_PENDING_LINKS: !If [HasAnyOAuthProvider, 'true', !Ref 'AWS::NoValue']
           AWESOME_AUTH_OAUTH_GOOGLE_CLIENT_ID: !If [HasOAuthGoogle, !Ref OAuthGoogleClientId, !Ref 'AWS::NoValue']
           AWESOME_AUTH_OAUTH_GOOGLE_CALLBACK_URL: !If
             - HasOAuthGoogle

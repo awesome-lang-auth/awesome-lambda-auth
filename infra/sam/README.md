@@ -450,13 +450,12 @@ configured stores"}`. Refuse-to-start rule RS-11 refuses that combination, so
 without this line a provider-configured stack would not start at all. It costs
 nothing at rest — the rows live in the one table this stack already creates.
 
-Its sibling, `stores.enable.pendingLinks`, is **not** set for you, because it is
-a decision rather than a consequence. It buys two things: the single-use state
-nonce (without it a captured `state` stays replayable for the whole of its TTL,
-which is the reference's own behaviour, and the cold-start log says so), and the
-`onEmailMatch: conflict` flow, whose stash lives there — RS-11 refuses that mode
-without the store. Both are document-level knobs, so turn it on in `ConfigFile`:
-`{"stores": {"enable": {"pendingLinks": true}}}`.
+Its sibling, `stores.enable.pendingLinks`, is set with it
+(`AWESOME_AUTH_STORES_ENABLE_PENDING_LINKS=true`): the default
+`oauth.provisioning.onEmailMatch`, `conflict`, stashes the account conflict
+there for `POST /link-request`, and RS-11 refuses that mode without the store.
+It also buys the single-use state nonce (without it a captured `state` stays
+replayable for the whole of its TTL). Same table, nothing extra at rest.
 
 `Rules` refuse, at changeset time, the parameter combinations whose cold start
 would then fail. One is unconditional, because the value has no document
