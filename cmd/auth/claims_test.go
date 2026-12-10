@@ -730,6 +730,9 @@ func TestNoClaimsConfigurationWiresNoBuilder(t *testing.T) {
 		"sub": true, "email": true, "role": true, "loginProvider": true,
 		"isEmailVerified": true, "isTotpEnabled": true,
 		"sid": true, "tid": true, "jti": true, "typ": true, "iss": true, "iat": true, "exp": true,
+		// The session's authentication context (core U8): written from the
+		// session, never by a hook, so they are on every access token.
+		"amr": true, "auth_time": true,
 	}
 	for name := range claims {
 		if !want[name] {

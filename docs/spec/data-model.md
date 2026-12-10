@@ -54,6 +54,7 @@ Conventions: `<t>` = tenant id, `<u>` = user id, `<sid>` = session id, `<h>` = `
 | 15 | List for user | `ListSessionsForUser` ← `GET /sessions`, `GET /admin/api/sessions` | Query GSI1 `GSI1PK=USER#<t>#<u>` AND `begins_with(GSI1SK,'SESSION#')` → BatchGetItem (+ `USER#<t>#<u>` / `EPOCH`, #83) | GSI1 | N+1 r |
 | 16 | Revoke by id | `RevokeSessionByID` ← `DELETE /sessions/:handle`, `DELETE /admin/api/sessions/:handle` | UpdateItem `SET revokedAt` if `attribute_exists(PK)` | main | 1 w |
 | 17 | Expire | `DeleteExpiredSessions` ← `POST /sessions/cleanup` (public cron route) | **none** — DynamoDB TTL (§4.5) | — | 0 |
+| 10a | Authentication context (core U8) | `CreateSession` writes `Session.AuthMethods` as `amr` (L of S, in order) on `SESSION#<sid>` / `SESSION` when non-empty; every read of the item returns it; #12, #13, #16 and #18 never name it, so it lives as long as the session | main | 0 extra |
 | 18 | Replay response | rotated-out refresh presented at `POST /refresh` | detected in #11; UpdateItem `SESSION#<sid>` `SET revokedAt, revokedReason='refresh_replay'` | main | 1 w |
 | 83 | Revoke every session of an account (core v0.16.0) | `RevokeSessionsForUser` (`auth.UserSessionRevoker`) ← `POST /reset-password` under `sessions.revokeOnPasswordReset` | UpdateItem `USER#<t>#<u>` / `EPOCH` `ADD epoch 1 SET revokedAt, revokedReason='password_reset'`, unconditional; every read in #11, #12, #14, #15 and `GetAllSessions` reports a session whose `epoch` stamp is below the account's as revoked | main | 1 w |
 
