@@ -18,7 +18,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.73.3
 	github.com/aws/smithy-go v1.28.1
 	github.com/dop251/goja v0.0.0-20260926152631-39ec2650adc9
-	github.com/nik2208/awesome-go-auth v0.16.1-0.20261210115418-76ecee85f0a4
+	github.com/nik2208/awesome-go-auth v0.16.1-0.20261210120120-ea3cd1403478
 	golang.org/x/crypto v0.51.0
 )
 

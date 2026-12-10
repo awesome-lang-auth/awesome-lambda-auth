@@ -26,7 +26,6 @@ func TestWireDeviationIDsArePinned(t *testing.T) {
 		"inbound-webhook-scripts-run-on-goja", // D9d
 		"inbound-webhooks-are-refused-without-a-runner",
 		"library-events-are-bridged-into-the-tools-fan-out",
-		"oauth-callback-skips-the-second-factor",
 		"origin-verify-refusal-is-a-bare-403",
 		"outgoing-webhook-delivery-races-the-response",
 		"production-by-default",
