@@ -22,6 +22,14 @@ const (
 	attrRevokedAt     = "revokedAt"
 	attrRevokedReason = "revokedReason"
 	attrRevokedGen    = "revokedGen"
+	// attrAuthMethods is Session.AuthMethods, the RFC 8176 amr the core puts on
+	// every access token of the session. An L of S, not an SS: the order is the
+	// order the factors were presented in, and a set would reorder it. Written
+	// once at creation and never by rotation or revocation (their UpdateItem
+	// attribute lists do not name it), so a refresh reads back what the login
+	// recorded. Absent on a session created before it existed, or by a path that
+	// recorded nothing; the core then mints no amr.
+	attrAuthMethods = "amr"
 )
 
 // Revocation reasons. They are stored, not derived, because the reason a session
@@ -63,6 +71,9 @@ func (s *Store) sessionItem(sess auth.Session, gen, epoch int64) item {
 		sAlways(attrGSI1SK, sessionGSI1SK(createdAt, sess.ID)).
 		ttl(sess.ExpiresAt.Add(s.ttlGrace))
 	it.tp(attrRevokedAt, sess.RevokedAt)
+	it.avIf(attrAuthMethods, len(sess.AuthMethods) > 0, func() types.AttributeValue {
+		return stringListAV(sess.AuthMethods)
+	})
 	return it
 }
 
@@ -129,6 +140,9 @@ func sessionFromItem(m map[string]types.AttributeValue) (auth.Session, error) {
 		UserID:           getS(m, attrUserID),
 		TenantID:         getS(m, attrTenantID),
 		RefreshTokenHash: getS(m, attrRefreshHash),
+	}
+	if methods := stringListFromAV(m[attrAuthMethods]); len(methods) > 0 {
+		sess.AuthMethods = methods
 	}
 	var err error
 	if sess.CreatedAt, err = getTime(m, attrCreatedAt); err != nil {

@@ -8,6 +8,27 @@ under [Unreleased].
 
 ## [Unreleased]
 
+### Added — authentication context on access tokens (core U8)
+
+- **Every access token carries `amr` and `auth_time`.** The core pin moves to
+  awesome-go-auth's U8 head: a password login gives `amr ["pwd"]`, a password
+  then TOTP `["pwd","otp"]` (the list per path is the core deviation
+  `access-token-carries-amr-and-auth-time`, indexed in `docs/deviations.md`),
+  and `auth_time` is when the session opened. A resource server can require a
+  recent second factor from the token alone (`amr` holds `otp`, `auth_time`
+  within its window) instead of reading `isTotpEnabled`, which records
+  enrolment, not a factor used.
+- **The DynamoDB store keeps the methods on the session item** (attribute `amr`,
+  an L of S written once by `CreateSession`; rotation and revocation do not
+  touch it), so `POST /refresh` carries them. Sessions created before this
+  change have none, and their tokens carry no `amr` until the user signs in
+  again: a check for a second factor refuses them, which is the safe side.
+  No table or index change.
+- Tests: `TestSessionKeepsItsAuthMethods` (DynamoDB Local) and
+  `TestAccessTokensCarryAMR` / `TestDynamoDBAccessTokensCarryAMR` (the Lambda
+  path: `[pwd]`, `[pwd otp]`, and a refresh that keeps `amr` and `auth_time`);
+  the DynamoDB ones failed first on the store without the attribute.
+
 ### Changed — account linking (acts on upgrade)
 
 - **`oauth.provisioning.onEmailMatch` defaults to `conflict`, and
