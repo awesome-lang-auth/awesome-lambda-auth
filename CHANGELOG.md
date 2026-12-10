@@ -38,7 +38,11 @@ under [Unreleased].
 - **The `/link-request` mail goes through the delivery webhook** when one is
   configured, as kind `account-link`; a webhook-only realm used to answer the
   route with success and send nothing. The cold-start `oauth wiring` line
-  reports `linkTokenDelivery: webhook`.
+  reports `linkTokenDelivery: webhook`. With both a webhook and a mailer
+  configured the webhook now wins for this mail too, so **upgrade the
+  receiver first**: one that decodes strictly and does not know
+  `account-link` answers 400, and the route still answers success with no
+  mail sent.
 
 ### Added
 
