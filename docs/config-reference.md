@@ -285,6 +285,29 @@ is the first block with a route that writes either flag (§16.2).
 | `email.deliveryWebhook.secret` | secret | none; **required** with a url | `AWESOME_AUTH_EMAIL_DELIVERY_WEBHOOK_SECRET` |
 | `email.languages` | string[] (language tags) | none: `emailLang` passes through as sent | `AWESOME_AUTH_EMAIL_LANGUAGES` (comma separated) |
 
+### 5.0 `email.verification.mode` — when a self-registered address counts as verified
+
+Passed to the core (`WithEmailVerificationMode`); until the pin after
+`v0.18.0` it was loaded, reported as unwired, and every deployment ran `none`.
+
+| Mode | `POST /register` | `POST /login` before the link is used | address verified |
+|---|---|---|---|
+| `none` (default) | `201`; nothing mailed | signs in | at once |
+| `lazy` | `201`; the verification link is mailed | signs in | when `GET /verify-email` consumes the link |
+| `strict` | `201`, never a session; the verification link is mailed | `403 {"code":"EMAIL_NOT_VERIFIED"}` | when `GET /verify-email` consumes the link |
+
+The mail at registration is the core's `register-sends-verification-email`,
+which this product turns on under `lazy` and `strict`: `/send-verification-email`
+needs a session, and under `strict` an unverified account has none. It goes
+through `email.deliveryWebhook` (kind `email-verification`) or `email.mailer`;
+with neither configured nothing is sent and `unwiredKnobs` reports the mode at
+cold start. A send that fails is logged and the registration still answers
+`201`. Under `lazy` a signed-in account asks for a new link with
+`POST /send-verification-email`; under `strict` an account whose link expired or
+never arrived signs in by magic link (where it is enabled), which verifies the
+address. Any address that is not verified goes through the claim step of account
+linking (`link-claims-an-unverified-account`).
+
 ### 5.1 `email.siteUrls` — where an emailed link points
 
 Two things at once, and they are the reference's two

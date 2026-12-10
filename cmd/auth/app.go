@@ -801,6 +801,22 @@ func coreOptions(cfg *config.Config, users auth.UserStore, sessions auth.Session
 		// neither revoke in one call nor list (NewService) — so a deployment
 		// that loaded and built has a store the option is sound on.
 		auth.WithRevokeSessionsOnPasswordReset(cfg.Sessions.RevokeOnPasswordReset),
+		// email.verification.mode (core WithEmailVerificationMode): none keeps
+		// a self-registered address verified at once, lazy signs it in
+		// unverified, strict refuses its login with 403 EMAIL_NOT_VERIFIED
+		// until GET <prefix>/verify-email has consumed a link. validate.go has
+		// refused anything else, so the option cannot fail here. Until the core
+		// exported the option this knob was loaded and dropped, and every
+		// deployment ran none.
+		auth.WithEmailVerificationMode(cfg.Email.Verification.Mode),
+		// Under lazy and strict the registration mails the first link (core
+		// register-sends-verification-email). /send-verification-email is
+		// authenticated, and under strict an unverified account has no session
+		// to call it with, so without this nothing would ever hand the account
+		// its link: this binary has no host onRegister to send it from. Under
+		// none nothing is sent (the address is verified already); with no
+		// delivery configured nothing is sent either, and unwiredKnobs says so.
+		auth.WithSendVerificationOnRegister(emailVerificationSendsMail(cfg)),
 		auth.WithUserStore(users),
 		auth.WithSessionStore(sessions),
 		// The core logs through a printf callback; funnelling it into slog keeps
@@ -1416,6 +1432,17 @@ type knobGap struct {
 	Remedy  string
 }
 
+// emailVerificationSendsMail reports whether email.verification.mode is one in
+// which a self-registered address starts unverified (lazy, strict), and so one
+// in which the registration mails the first verification link.
+func emailVerificationSendsMail(cfg *config.Config) bool {
+	switch strings.ToLower(strings.TrimSpace(cfg.Email.Verification.Mode)) {
+	case config.EmailVerificationLazy, config.EmailVerificationStrict:
+		return true
+	}
+	return false
+}
+
 // unwiredKnobs reports every knob the operator set that the core cannot honour.
 //
 // security.password.bcryptSaltRounds used to head this list, because the core
@@ -1428,12 +1455,17 @@ func unwiredKnobs(cfg *config.Config) []knobGap {
 	defaults := config.Defaults()
 	var gaps []knobGap
 
-	if cfg.Email.Verification.Mode != defaults.Email.Verification.Mode {
+	// email.verification.mode reaches the core (coreOptions). What is left to
+	// report is a mode that relies on a verification mail on a deployment that
+	// configures no way to send one: the registration mails nothing, so under
+	// strict a new account cannot sign in with its password until it signs in
+	// by magic link (which needs the same delivery) or an operator verifies it.
+	if emailVerificationSendsMail(cfg) && !cfg.DeliveryWebhookConfigured() && !cfg.MailerConfigured() {
 		gaps = append(gaps, knobGap{
 			Path: "email.verification.mode",
-			Problem: fmt.Sprintf("the auth core accepts this in its Config but exposes no functional option for it, so the deployed mode stays %q",
-				defaults.Email.Verification.Mode),
-			Remedy: "remove the override until the core exports an option for it",
+			Problem: fmt.Sprintf("mode %q relies on the verification link, and with neither email.deliveryWebhook nor email.mailer configured no verification mail is sent",
+				cfg.Email.Verification.Mode),
+			Remedy: "configure email.deliveryWebhook or email.mailer, or set the mode to none",
 		})
 	}
 

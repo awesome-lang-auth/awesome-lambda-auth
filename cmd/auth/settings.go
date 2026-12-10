@@ -79,8 +79,8 @@ import (
 // One key §1.19 lists a boot seed for is deliberately not seeded here:
 // emailVerificationMode, whose reference seed is email.verification.mode. That
 // key is one of §1.19's two [MISMATCH] rows — nothing reads it, in the reference
-// or here — and email.verification.mode is already reported by unwiredKnobs as a
-// knob the imported core exposes no option for. Copying it into a store nothing
+// or here — and email.verification.mode, the static knob, is what reaches the
+// core (coreOptions, WithEmailVerificationMode). Copying it into a store nothing
 // reads would give the same non-effect a second place to be discovered from,
 // and the value that does decide a login here is the static one. If the admin
 // surface needs to show an effective mode, that is where it comes from.

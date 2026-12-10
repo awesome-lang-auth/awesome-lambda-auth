@@ -8,6 +8,31 @@ under [Unreleased].
 
 ## [Unreleased]
 
+### Fixed — `email.verification.mode` reaches the core (acts on upgrade)
+
+`email.verification.mode` was loaded, reported as an unwired knob, and dropped:
+every deployment ran `none`, so a self-registered address counted as verified at
+once whatever the document said. The core now exports
+`WithEmailVerificationMode` (awesome-go-auth PR #116) and this binary passes the
+mode:
+
+- `strict`: a fresh account's `POST /login` answers
+  `403 {"code":"EMAIL_NOT_VERIFIED"}` until `GET /verify-email` consumes its
+  link, and `POST /register` never opens a session for it.
+- `lazy`: the account signs in, and its address stays unverified (`/me`
+  `isEmailVerified: false`) until the link is used.
+- `none` (the default): unchanged.
+
+Under `lazy` and `strict` the registration now mails the verification link
+(core `register-sends-verification-email`), through `email.deliveryWebhook`
+(kind `email-verification`) or `email.mailer`. A deployment that declared
+`strict` or `lazy` while it was ignored changes behaviour on this upgrade:
+accounts registered before it keep the verified flag they were given, and new
+ones start unverified. `unwiredKnobs` no longer reports the mode; it reports a
+`lazy` or `strict` deployment with no mail delivery instead. The contract suite
+gains `AWESOME_AUTH_CONTRACT_EMAIL_VERIFICATION` and the
+`email-verification/strict-refuses-a-fresh-login` case.
+
 ### Added — authentication context on access tokens (core U8)
 
 - **Every access token carries `amr` and `auth_time`.** The core pin moves to
