@@ -137,9 +137,11 @@ Provisioning policy — replaces the abstract `findOrCreateUser(profile, state)`
 |---|---|---|---|---|
 | `oauth.provisioning.autoCreate` | boolean | `[new]` — product default `true`, which is what a permissive `findOrCreateUser` does | — | `AWESOME_AUTH_OAUTH_PROVISIONING_AUTO_CREATE` |
 | `oauth.provisioning.allowedEmailDomains` | string[] | `[new]` — empty = all | valid domains | `AWESOME_AUTH_OAUTH_PROVISIONING_ALLOWED_EMAIL_DOMAINS` |
-| `oauth.provisioning.onEmailMatch` | `link`\|`conflict`\|`reject` | `[new]` — product knob, default `link`; the reference decides this in the integrator's `findOrCreateUser` and has no knob ([decisions.md](decisions.md) D-20) | enum | `AWESOME_AUTH_OAUTH_PROVISIONING_ON_EMAIL_MATCH` |
+| `oauth.provisioning.onEmailMatch` | `link`\|`conflict`\|`reject` | `[new]` — product knob, default `conflict` (account-linking hardening; was `link`); the reference decides this in the integrator's `findOrCreateUser` and has no knob ([decisions.md](decisions.md) D-20) | enum | `AWESOME_AUTH_OAUTH_PROVISIONING_ON_EMAIL_MATCH` |
 | `oauth.provisioning.fieldMap` | map | `[new]` | as `profileMap`; keys `firstName`, `lastName`, `phoneNumber`, `role` | — (file-only) |
-| `oauth.provisioning.requireVerifiedEmail` | boolean | `[new]` — default `false` | — | `AWESOME_AUTH_OAUTH_PROVISIONING_REQUIRE_VERIFIED_EMAIL` |
+| `oauth.provisioning.requireVerifiedEmail` | boolean | `[new]` — default `true` (account-linking hardening; was `false`) | — | `AWESOME_AUTH_OAUTH_PROVISIONING_REQUIRE_VERIFIED_EMAIL` |
+| `oauth.provisioning.allowLinkOnEmailMatch` | boolean | `[new]` — default `false` | the opt-in RS-22 asks for `onEmailMatch: link` beside a provider | `AWESOME_AUTH_OAUTH_PROVISIONING_ALLOW_LINK_ON_EMAIL_MATCH` |
+| `oauth.provisioning.linkSecondFactor` | boolean | `[new]` — default `false`; the core's `Config.LinkSecondFactor` (core `link-verify-second-contact`) | — | `AWESOME_AUTH_OAUTH_PROVISIONING_LINK_SECOND_FACTOR` |
 
 ### 1.8 Two-factor (`twoFactor.*`)
 

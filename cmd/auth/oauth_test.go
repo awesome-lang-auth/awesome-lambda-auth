@@ -1138,3 +1138,63 @@ func TestPendingLinksOffCostsTheReplayDefenceAndSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// TestLinkVerifyAsksTheSecondContactWhenTheRealmSaysSo: oauth.provisioning.
+// linkSecondFactor is the core's Config.LinkSecondFactor (OR-88 of the TAP
+// platform): on the conflict path, an account with an enrolled authenticator
+// proves it before the provider identity is linked.
+func TestLinkVerifyAsksTheSecondContactWhenTheRealmSaysSo(t *testing.T) {
+	t.Parallel()
+	p := newFakeOAuthProvider(t)
+	rec := newWebhookReceiver(t)
+	stores := newOAuthStores()
+	doc := oauthDoc(p)
+	doc["oauth"].(map[string]any)["provisioning"] = map[string]any{"linkSecondFactor": true}
+	app, err := New(context.Background(), Options{
+		Getenv:     envFunc(webhookEnv(oauthEnv(t, doc), rec.srv.URL)),
+		Logger:     discardLogger(),
+		Stores:     stores.factory(),
+		HTTPClient: rec.srv.Client(),
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(app.Close)
+	userID := registerAccount(t, app, testOAuthEmail)
+	if err := stores.users.UpdateTOTPSecret(context.Background(), userID, "", "JBSWY3DPEHPK3PXP", true); err != nil {
+		t.Fatal(err)
+	}
+
+	conflict := signIn(t, app, p, nil)
+	csrf := cookieValue(t, conflict, "csrf-token")
+	browser := func(extra ...string) map[string]string {
+		return jsonHeaders(append([]string{"X-CSRF-Token", csrf}, extra...)...)
+	}
+	jar := []string{"csrf-token=" + csrf}
+	before := len(rec.deliveries())
+	resp := invoke(t, app, http.MethodPost, "/auth/link-request", browser("Origin", testSiteURL), jar,
+		fmt.Sprintf(`{"email":%q,"provider":%q}`, testOAuthEmail, testProvider))
+	if resp.StatusCode != http.StatusOK || len(rec.deliveries()) != before+1 {
+		t.Fatalf("link-request status = %d, deliveries %d", resp.StatusCode, len(rec.deliveries())-before)
+	}
+	var link auth.AccountLinkDelivery
+	if err := json.Unmarshal(rec.deliveries()[before].request.Delivery, &link); err != nil {
+		t.Fatal(err)
+	}
+
+	verify := invoke(t, app, http.MethodPost, "/auth/link-verify", browser(), jar, fmt.Sprintf(`{"token":%q}`, link.Token))
+	if verify.StatusCode != http.StatusForbidden || !strings.Contains(verify.Body, auth.CodeLinkSecondFactorRequired) {
+		t.Fatalf("link-verify answered %d (body %s), want 403 %s", verify.StatusCode, verify.Body, auth.CodeLinkSecondFactorRequired)
+	}
+	if _, err := stores.users.LinkedAccounts().FindByProvider(context.Background(), testProvider, "acme-7"); err == nil {
+		t.Fatal("linked before the second factor")
+	}
+	verify = invoke(t, app, http.MethodPost, "/auth/link-verify", browser(), jar,
+		fmt.Sprintf(`{"token":%q,"method":"totp","code":%q}`, link.Token, totpCodeNow(t, "JBSWY3DPEHPK3PXP")))
+	if verify.StatusCode != http.StatusOK {
+		t.Fatalf("link-verify with the code answered %d (body %s)", verify.StatusCode, verify.Body)
+	}
+	if bound, err := stores.users.LinkedAccounts().FindByProvider(context.Background(), testProvider, "acme-7"); err != nil || bound.UserID != userID {
+		t.Errorf("the provider identity is not bound to the account: %+v, %v", bound, err)
+	}
+}

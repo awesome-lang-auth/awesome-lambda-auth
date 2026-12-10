@@ -35,6 +35,13 @@ under [Unreleased].
   the `/login` challenge; linking on a proof of the address claims an
   unverified account (its password, TOTP, pending email change and sessions are
   removed first). Indexed in `docs/deviations.md` §3.
+- **`oauth.provisioning.linkSecondFactor` (new, off by default,
+  `AWESOME_AUTH_OAUTH_PROVISIONING_LINK_SECOND_FACTOR`)**: the core's
+  `Config.LinkSecondFactor`. On the conflict path of `/link-verify` a verified
+  account with an enrolled TOTP or a phone number with SMS delivery proves it
+  before the provider identity is linked (`403 LINK_SECOND_FACTOR_REQUIRED`,
+  `{"method":"sms"}` sends the code, `{"method","code"}` links; a wrong code
+  answers `401 LINK_SECOND_FACTOR_INVALID` and burns the token).
 - **The `/link-request` mail goes through the delivery webhook** when one is
   configured, as kind `account-link`; a webhook-only realm used to answer the
   route with success and send nothing. The cold-start `oauth wiring` line

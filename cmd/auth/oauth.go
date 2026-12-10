@@ -204,7 +204,10 @@ func oauthOptions(cfg *config.Config, users auth.UserStore, deliver *delivery, l
 		slog.Bool("pendingLinks", wiring.PendingLinks != nil),
 		slog.String("linkTokenDelivery", delivery))
 
-	return []auth.Option{auth.WithOAuth(wiring)}, nil
+	return []auth.Option{
+		auth.WithOAuth(wiring),
+		auth.WithLinkSecondFactor(cfg.OAuth.Provisioning.LinkSecondFactor),
+	}, nil
 }
 
 // oauthProviders maps oauth.providers onto the core's registry, in name order

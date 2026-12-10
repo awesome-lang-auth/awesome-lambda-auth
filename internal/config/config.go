@@ -536,6 +536,14 @@ type OAuthProvisioning struct {
 	// with no proof from the account's side. A product knob: the reference has
 	// no provisioning policy at all.
 	AllowLinkOnEmailMatch bool `json:"allowLinkOnEmailMatch"`
+
+	// LinkSecondFactor is the core's Config.LinkSecondFactor: on the conflict
+	// path of POST <prefix>/link-verify, a verified account with a second
+	// contact (an enrolled TOTP, or a phone number with SMS delivery) proves it
+	// before the provider identity is linked; the emailed token proves only the
+	// mailbox. Off by default (the reference has no such step); an account with
+	// no second contact links as before.
+	LinkSecondFactor bool `json:"linkSecondFactor"`
 }
 
 // TwoFactor covers twoFactor.* (spec §1.8). The 2FA feature flag itself stays

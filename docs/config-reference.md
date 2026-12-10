@@ -954,6 +954,7 @@ key as unwired.
 | `oauth.provisioning.onEmailMatch` | `conflict`\|`reject`\|`link` | `conflict` | `AWESOME_AUTH_OAUTH_PROVISIONING_ON_EMAIL_MATCH` |
 | `oauth.provisioning.requireVerifiedEmail` | boolean | `true` | `AWESOME_AUTH_OAUTH_PROVISIONING_REQUIRE_VERIFIED_EMAIL` |
 | `oauth.provisioning.allowLinkOnEmailMatch` | boolean | `false` | `AWESOME_AUTH_OAUTH_PROVISIONING_ALLOW_LINK_ON_EMAIL_MATCH` |
+| `oauth.provisioning.linkSecondFactor` | boolean | `false` | `AWESOME_AUTH_OAUTH_PROVISIONING_LINK_SECOND_FACTOR` |
 | `oauth.provisioning.allowedEmailDomains` | string[] | none — every domain | `AWESOME_AUTH_OAUTH_PROVISIONING_ALLOWED_EMAIL_DOMAINS` |
 | `oauth.provisioning.fieldMap` | map | none | — (file-only) |
 
@@ -1062,6 +1063,7 @@ token proves the address), and admit only addresses the provider verified.
 | `requireVerifiedEmail` | Refuse a profile whose `emailVerified` is not positively true (`403 OAUTH_EMAIL_NOT_VERIFIED`). **On by default**: the conflict, a link and a created account are all keyed on the address, and an address the provider did not vouch for proves nothing. Google and GitHub send the claim; a generic provider that sends none is refused on every login until this is turned off explicitly. **Required on a closed realm narrowed by `allowedEmailDomains`** (RS-19, §20): the domain is matched on the address the provider asserts, so without this an unverified address at your domain signs up. |
 | `allowedEmailDomains` | Bare domains, matched case-insensitively on the part after the last `@`, with no subdomain matching. Empty admits every address; non-empty refuses a profile with no address at all. |
 | `allowLinkOnEmailMatch` | The opt-in `onEmailMatch: link` needs beside a configured provider (RS-22). Turn it on only if every configured provider's addresses are yours to trust. |
+| `linkSecondFactor` | On the account-conflict path of `POST /auth/link-verify`, a verified account with a second contact (an enrolled TOTP, or a phone number with SMS delivery) proves it before the provider identity is linked: `403 LINK_SECOND_FACTOR_REQUIRED` with `available2faMethods`; `{"method":"sms"}` sends the code; `{"method","code"}` links (and signs in under `loginAfterLinking`); a wrong code answers `401 LINK_SECOND_FACTOR_INVALID` and burns the token. Magic-link is never offered. An account without a second contact links as before. The core's `Config.LinkSecondFactor` (deviation `link-verify-second-contact`). |
 | `fieldMap` | Fills `firstName`, `lastName`, `phoneNumber` and `role` on an account the callback **creates**, with `profileMap` expressions over the same userinfo document. A key outside that list, or a value that does not compile, refuses the cold start. |
 
 **`onEmailMatch` is a knob rather than a constant on purpose.** Linking by
