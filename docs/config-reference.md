@@ -670,6 +670,7 @@ the reference's callback can — so point this only at a receiver you own.
 | `twoFactor.lockout.maxFailures` | integer ≥ 0 (`0` is off) | `10` | `AWESOME_AUTH_2FA_LOCKOUT_MAX_FAILURES` | — |
 | `twoFactor.lockout.windowSeconds` | integer > 0 | `86400` | `AWESOME_AUTH_2FA_LOCKOUT_WINDOW_SECONDS` | — |
 | `twoFactor.enrolmentTokenTtlMinutes` | integer, `0` or 1–30 | `0` (the core's five minutes) | `AWESOME_AUTH_2FA_ENROLMENT_TOKEN_TTL_MINUTES` | — |
+| `twoFactor.changeMaxAgeMinutes` | integer, `0` or 1–60 | `0` (the core's ten minutes) | `AWESOME_AUTH_2FA_CHANGE_MAX_AGE_MINUTES` | — |
 
 The SAM template sets the two policy variables only when their parameter is
 `"true"`: the environment layer wins over the document, so a `"false"` written
@@ -961,6 +962,54 @@ change brings the token back (reset the password together with the factor, as
 every start while it is above five minutes, and says nothing for a shorter one,
 which only narrows the exposure, nor on a resource server, which reports the
 key as unwired.
+
+### 7.5 `twoFactor.changeMaxAgeMinutes` — how recent a second factor must be to change one
+
+Since the `awesome-go-auth` `v0.21.0` pin (core deviation
+`changing-a-second-factor-asks-for-a-recent-one`), an access token alone no
+longer changes the second factor of an account that already has one — an
+enrolled TOTP, or a phone number with SMS delivery wired. These four routes:
+
+- `POST <prefix>/2fa/setup` and `POST <prefix>/2fa/verify-setup` with an access
+  token (replacing the authenticator),
+- `POST <prefix>/2fa/disable`,
+- `POST <prefix>/add-phone`,
+
+act only for a session that presented one of the account's **current** factors
+no longer ago than this window: its `mfa_at` is that recent, and the factor it
+presented after its first is one the session is bound to and the account still
+holds. Otherwise they write nothing and answer one of:
+
+| Answer | When | What the client does |
+|---|---|---|
+| `403 {"error":"A recent second factor is required: step up and retry","code":"STEP_UP_REQUIRED"}` | the session can step up with one of its factors | `GET <prefix>/2fa/step-up/methods`, `POST <prefix>/2fa/step-up`, then the same request again with the access token the step-up answered |
+| `403 REAUTHENTICATION_REQUIRED` | it cannot: a session opened before the factor was set or after it was replaced, an SMS login, a session-less or foreign token | a fresh sign-in with the second factor, then the change within the window |
+
+A first enrolment (an account with no factor), the forced enrolment of §7.2, the
+console's factor reset and the `2FA_REQUIRED` refusal of `/2fa/disable` under
+§7.1 are unchanged; under §7.1 that refusal comes first.
+
+`0`, the default, keeps the core's ten minutes — long enough to step up, scan a
+QR code and type the first code of the new authenticator. Otherwise 1 to 60
+minutes, the core's own range, which the loader enforces first so the refusal
+names the key. The cold-start line reports the window as deployed
+(`twoFactorChangeMaxAgeMinutes`).
+
+```json
+{"twoFactor": {"changeMaxAgeMinutes": 5}}
+```
+
+A longer window is a longer time in which a stolen access token of a session
+that has just logged in or stepped up can replace or remove the owner's factor;
+a shorter one makes a slow user step up twice. The gate itself has no switch:
+the core's opt-out, `auth.WithSecondFactorChangeWithoutStepUp`, restores the
+access-token-alone behaviour that let a stolen token lock the owner out, and
+this product does not expose it. A client that offers "replace authenticator",
+"disable 2FA" or "change phone" handles `STEP_UP_REQUIRED` as above.
+
+Unlike §7.4, the key is not reported as unwired on a resource server:
+`POST <prefix>/add-phone` stays mounted there, outside the gated credential
+routes, and is gated the same way.
 
 ## 8. `oauth.*`, knob by knob
 

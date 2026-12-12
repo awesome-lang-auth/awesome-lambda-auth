@@ -8,6 +8,49 @@ under [Unreleased].
 
 ## [Unreleased]
 
+### Changed — changing a second factor asks for a recent one (awesome-go-auth v0.21.0, acts on upgrade)
+
+- **The core pin moves to `v0.21.0`, and the gate it adds is on.** On an
+  account that already has a second factor — an enrolled TOTP, or a phone
+  number with SMS delivery wired — `POST <prefix>/2fa/setup` and
+  `POST <prefix>/2fa/verify-setup` with an access token, `POST <prefix>/2fa/disable`
+  and `POST <prefix>/add-phone` act only for a session that presented one of
+  the account's current factors within the window: its `mfa_at` is that
+  recent, and the factor it presented after its first is one it is bound to.
+  Otherwise they write nothing and answer
+  `403 {"error":"A recent second factor is required: step up and retry","code":"STEP_UP_REQUIRED"}`
+  — the client calls `POST <prefix>/2fa/step-up` and retries with the access
+  token it answers — or `403 REAUTHENTICATION_REQUIRED` when the session cannot
+  step up (it opened before the factor was set, an SMS login, a session-less
+  token): the user signs in again with the factor. A first enrolment, the
+  forced enrolment of `twoFactor.enrolOnLogin`, the console's factor reset and
+  `/2fa/disable`'s `2FA_REQUIRED` under `twoFactor.required` are unchanged.
+  Before, a stolen access token alone could swap the owner's authenticator or
+  phone for its own. The core's opt-out
+  (`auth.WithSecondFactorChangeWithoutStepUp`) is not exposed. Core deviation
+  `changing-a-second-factor-asks-for-a-recent-one`, indexed in
+  `docs/deviations.md`.
+- **`twoFactor.changeMaxAgeMinutes`** (`AWESOME_AUTH_2FA_CHANGE_MAX_AGE_MINUTES`,
+  `0` or 1–60): the window, the core's `Config.SecondFactorChangeMaxAge`. `0`,
+  the default, keeps the core's ten minutes; anything outside 1–60 is refused
+  at load, naming the key. The cold-start line reports it as
+  `twoFactorChangeMaxAgeMinutes` (`docs/config-reference.md` §7.5).
+- **Migration.** A client that offers "replace authenticator", "disable 2FA"
+  or "change phone" on an account with a factor handles `403 STEP_UP_REQUIRED`
+  (`GET …/2fa/step-up/methods`, `POST …/2fa/step-up`, retry) and
+  `403 REAUTHENTICATION_REQUIRED` (sign in again). No table, index or IAM
+  change: the gate reads the session item's `mfaAt`, `amr`, `totpBinding` and
+  `phoneBinding`, which `v0.20.0` already writes. Sessions opened before that
+  upgrade carry no binding and are answered `REAUTHENTICATION_REQUIRED`.
+- Tests: `cmd/auth/second_factor_change_test.go` (the Lambda path, memory and
+  DynamoDB Local: a first enrolment on a bare token is untouched, the session
+  that predates the factor is told to sign in again, a TOTP login older than
+  the window is answered `STEP_UP_REQUIRED` on all four routes with nothing
+  written, and after a step-up the retry replaces the authenticator that the
+  next login asks for; the knob reaches the core), the loader's range and
+  variable (`internal/config/second_factor_change_test.go`), and the loader's
+  bounds held to the core's (`TestTheLoaderAcceptsOnlyWhatTheCoreAccepts`).
+
 ### Added — session step-up (awesome-go-auth v0.20.0)
 
 - **`POST <prefix>/2fa/step-up` and `GET <prefix>/2fa/step-up/methods` are
