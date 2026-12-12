@@ -8,6 +8,62 @@ under [Unreleased].
 
 ## [Unreleased]
 
+### Added — session step-up (awesome-go-auth v0.20.0)
+
+- **`POST <prefix>/2fa/step-up` and `GET <prefix>/2fa/step-up/methods` are
+  served on DynamoDB.** The core pin moves to `v0.20.0`: an open session
+  re-proves a second factor — `{"method":"totp","code"}` (or `{"totpCode"}`),
+  or `{"method":"sms"}` to text a code to the phone the session is bound to and
+  `{"method":"sms","code"}` to verify it — and the session's `mfa_at` moves to
+  now, the factor joins `amr`, and a fresh access token is answered alone (the
+  access cookie, or `accessToken` under bearer); the refresh token, the session
+  id and `auth_time` stay, and the next refresh carries the new `mfa_at`. The
+  methods route lists what the session may use (`available2faMethods`). A
+  session accepts only the TOTP secret and phone number the account held when
+  it opened, never its own first factor (`403 REAUTHENTICATION_REQUIRED`), and
+  the fifth wrong code revokes it (`401 SESSION_REVOKED`). Core deviation
+  `session-step-up-and-mfa-at`, indexed in `docs/deviations.md`.
+- **The DynamoDB store implements `auth.SessionAuthenticationStore`.**
+  `RecordSecondFactor` is one `UpdateItem` (`SET amr, mfaAt, stepUpAttempts = 0`)
+  and `RecordStepUpAttempt` one `UpdateItem` (`ADD stepUpAttempts 1`) plus,
+  past the limit, a second one that sets `revokedAt` with the reason
+  `step_up_budget`; both are conditioned on
+  `attribute_exists(PK) AND attribute_not_exists(revokedAt)` and then check the
+  account's session epoch, so a refresh, logout, administrator revocation or
+  password-reset revocation that lands first is never undone. Without the seam
+  both routes answered `501`.
+- **The session item gains `mfaAt`, `totpBinding`, `phoneBinding` and
+  `stepUpAttempts`**, written only when set. No table, index or IAM change
+  (`UpdateItem` and `GetItem` are already granted). Sessions opened before this
+  upgrade read them as zero: their tokens carry no `mfa_at` and their step-up
+  answers `403 REAUTHENTICATION_REQUIRED` until the user signs in again — the
+  safe side.
+- **`rateLimit.scope` accepts `2fa-step-up`** (`POST <prefix>/2fa/step-up`,
+  keyed by the client address). The core budgets the codes a session may try
+  but leaves the SMS sends to the host's limiter; off by default, so a
+  deployment that offers SMS step-up adds it to its scope
+  (`docs/config-reference.md` §14.1). The step-up is not counted by
+  `twoFactor.lockout`: its own per-session budget ends the session instead.
+- Tests: `internal/store/dynamodb/session_step_up_test.go` (DynamoDB Local:
+  the fields on every read path and a legacy row, both seam methods, the
+  budget and a bounded concurrent race, and — through the core over a hooked
+  store — a refresh, a logout, an administrator revocation and a password-reset
+  revocation landing between the step-up's checks and its write, and a step-up
+  landing between a refresh's read and its write-back) and
+  `cmd/auth/step_up_test.go` (the Lambda path, memory and DynamoDB). The
+  DynamoDB ones failed first, on `501`.
+
+### Changed — reserved claim names (acts on upgrade)
+
+- **`mfa_at` is reserved, and every reserved claim name is matched without
+  regard to case** (core `v0.20.0`, BREAKING upstream):
+  `security.jwt.extraClaims` refuses `mfa_at`, `MFA_AT`, `Exp` and the like at
+  cold start, naming the entry, and a `security.jwt.claimsWebhook` answer that
+  sets one has it dropped at mint. A document that mapped such a name fails to
+  start; rename the claim.
+- The resource-server mode unmounts twenty-one credential routes (the two
+  step-up routes join the nineteen); the docs that counted them follow.
+
 ### Fixed — `email.verification.mode` reaches the core (acts on upgrade)
 
 `email.verification.mode` was loaded, reported as an unwired knob, and dropped:
