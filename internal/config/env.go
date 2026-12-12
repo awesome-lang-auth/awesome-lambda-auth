@@ -233,6 +233,7 @@ func envBindings() []envBinding {
 		envBool("AWESOME_AUTH_2FA_REQUIRED", "twoFactor.required", func(c *Config, v bool) { c.TwoFactor.Required = v }),
 		envBool("AWESOME_AUTH_2FA_ENROL_ON_LOGIN", "twoFactor.enrolOnLogin", func(c *Config, v bool) { c.TwoFactor.EnrolOnLogin = v }),
 		envInt("AWESOME_AUTH_2FA_ENROLMENT_TOKEN_TTL_MINUTES", "twoFactor.enrolmentTokenTtlMinutes", func(c *Config, v int) { c.TwoFactor.EnrolmentTokenTTLMinutes = v }),
+		envInt("AWESOME_AUTH_2FA_CHANGE_MAX_AGE_MINUTES", "twoFactor.changeMaxAgeMinutes", func(c *Config, v int) { c.TwoFactor.ChangeMaxAgeMinutes = v }),
 		envInt("AWESOME_AUTH_2FA_LOCKOUT_MAX_FAILURES", "twoFactor.lockout.maxFailures", func(c *Config, v int) { c.TwoFactor.Lockout.MaxFailures = v }),
 		envInt("AWESOME_AUTH_2FA_LOCKOUT_WINDOW_SECONDS", "twoFactor.lockout.windowSeconds", func(c *Config, v int) { c.TwoFactor.Lockout.WindowSeconds = v }),
 

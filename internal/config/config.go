@@ -625,6 +625,27 @@ type TwoFactor struct {
 	// place. [new] — the reference has no forced enrolment.
 	EnrolmentTokenTTLMinutes int `json:"enrolmentTokenTtlMinutes"`
 
+	// ChangeMaxAgeMinutes is how recently a session must have presented one
+	// of the account's current second factors to change it: on an account
+	// that has a factor, POST <prefix>/2fa/setup and /2fa/verify-setup with
+	// an access token, /2fa/disable and /add-phone answer
+	// 403 STEP_UP_REQUIRED (step up through POST <prefix>/2fa/step-up and
+	// retry) or 403 REAUTHENTICATION_REQUIRED (sign in again) to a session
+	// whose second factor is older than this (the core's
+	// Config.SecondFactorChangeMaxAge, auth.WithSecondFactorChangeMaxAge,
+	// v0.21.0; the core deviation
+	// changing-a-second-factor-asks-for-a-recent-one). 0, the default, keeps
+	// the core's ten minutes; otherwise MinSecondFactorChangeMaxAgeMinutes to
+	// MaxSecondFactorChangeMaxAgeMinutes. A longer window is a longer time in
+	// which a stolen access token of a freshly stepped-up session can replace
+	// or remove the owner's factor.
+	//
+	// The gate itself has no switch here: the core's opt-out
+	// (auth.WithSecondFactorChangeWithoutStepUp) gives an access token alone
+	// the power to swap the factor, and this product does not offer it.
+	// [new] — the reference changes a factor on an access token alone.
+	ChangeMaxAgeMinutes int `json:"changeMaxAgeMinutes"`
+
 	// Lockout caps the failed second-factor checks an account may make,
 	// whatever challenge, login or address they come through (cmd/auth
 	// secondfactor_cap.go). [new] — the reference counts nothing.
