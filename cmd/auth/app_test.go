@@ -513,6 +513,7 @@ func TestAdapterSurfaceIsReachable(t *testing.T) {
 		"/auth/magic-link/send", "/auth/magic-link/verify",
 		"/auth/sms/send", "/auth/sms/verify",
 		"/auth/2fa/setup", "/auth/2fa/verify-setup", "/auth/2fa/verify", "/auth/2fa/disable",
+		"/auth/2fa/step-up", "/auth/2fa/step-up/methods", // v0.20.0; POST on the list is a 405
 		"/auth/sessions", "/auth/sessions/cleanup", "/auth/profile", "/auth/add-phone",
 		"/auth/account", "/auth/linked-accounts", "/auth/link-request", "/auth/link-verify",
 	} {

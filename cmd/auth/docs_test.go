@@ -154,6 +154,12 @@ func TestDocumentationRoutesComeFromTheAdapter(t *testing.T) {
 	if document.OpenAPI != "3.0.3" {
 		t.Errorf("openapi = %q, want 3.0.3 (tests/swagger.test.ts:229-236)", document.OpenAPI)
 	}
+	// The session step-up (core v0.20.0) is described where it is served.
+	for path, method := range map[string]string{"/auth/2fa/step-up": "post", "/auth/2fa/step-up/methods": "get"} {
+		if _, ok := document.Paths[path][method]; !ok {
+			t.Errorf("the served document does not describe %s %s", strings.ToUpper(method), path)
+		}
+	}
 	for _, path := range []string{"/auth/login", "/auth/openapi.json", "/auth/docs"} {
 		if _, ok := document.Paths[path]; !ok {
 			t.Errorf("the document does not describe %q; it has %d path items", path, len(document.Paths))
