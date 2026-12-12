@@ -542,8 +542,9 @@ mounted there and its mail carries the language.
 
 Every token this deployment mints carries six base claims — `sub`, `email`,
 `role`, `loginProvider`, `isEmailVerified`, `isTotpEnabled` — and seven session
-claims: `sid`, `tid`, `jti`, `typ`, `iss`, `iat`, `exp`. These two knobs add to
-that set. They replace the reference's `buildTokenPayload(user)` callback, which
+claims: `sid`, `tid`, `jti`, `typ`, `iss`, `iat`, `exp` — plus the session's
+authentication context, `amr`, `auth_time` and, once the session has presented a
+second factor, `mfa_at`. These two knobs add to that set. They replace the reference's `buildTokenPayload(user)` callback, which
 is in-process code a configuration document cannot carry: the table covers
 "copy a field" and "write a constant", the webhook covers everything that has to
 be computed.
@@ -646,8 +647,10 @@ token into CloudWatch once per `/me` for as long as it lasts. The same holds for
 report to the log.
 
 **The receiver cannot retype a token or rebind its session.** `sid`, `tid`,
-`jti`, `typ`, `iss`, `iat` and `exp` are written after the merge and a returned
-value under those names is discarded. It *can* override the six base claims, as
+`jti`, `typ`, `iss`, `iat`, `exp`, `amr`, `auth_time` and `mfa_at` are written
+after the merge and a returned value under those names is discarded — matched
+without regard to case since core `v0.20.0`, so `Exp` or `MFA_AT` is discarded
+too, and `security.jwt.extraClaims` refuses such a name at cold start. It *can* override the six base claims, as
 the reference's callback can — so point this only at a receiver you own.
 
 ```json

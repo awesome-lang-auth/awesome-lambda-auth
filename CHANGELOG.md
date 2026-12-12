@@ -44,12 +44,21 @@ under [Unreleased].
   deployment that offers SMS step-up adds it to its scope
   (`docs/config-reference.md` §14.1). The step-up is not counted by
   `twoFactor.lockout`: its own per-session budget ends the session instead.
+- **Under `twoFactor.required` the step-up is TOTP only.** The policy withholds
+  the SMS-code sender from the core, so `GET …/methods` never lists `sms` and
+  `{"method":"sms"}` answers `500 SMS_NOT_CONFIGURED`, as it does on any
+  deployment without SMS delivery. Sessions opened by the identity provider's
+  code exchange or by `IssueTokensForUser` record no binding and never step up
+  (`403 REAUTHENTICATION_REQUIRED`): a console that signs in through them
+  needs a password login to step up.
 - Tests: `internal/store/dynamodb/session_step_up_test.go` (DynamoDB Local:
   the fields on every read path and a legacy row, both seam methods, the
   budget and a bounded concurrent race, and — through the core over a hooked
   store — a refresh, a logout, an administrator revocation and a password-reset
   revocation landing between the step-up's checks and its write, and a step-up
-  landing between a refresh's read and its write-back) and
+  landing between a refresh's read and its write-back; and the SMS step-up —
+  the session-scoped code in the account's SMS slot, a wrong code counted and
+  not burnt, the right one spent, a changed phone refused before any send) and
   `cmd/auth/step_up_test.go` (the Lambda path, memory and DynamoDB). The
   DynamoDB ones failed first, on `501`.
 

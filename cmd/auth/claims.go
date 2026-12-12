@@ -56,9 +56,11 @@ import (
 // trip.
 //
 // Nothing in the chain can touch the session claims. issueToken writes sid,
-// tid, jti, typ, iss, iat and exp *after* the merge, so a builder cannot retype
-// a token or rebind its session (token.go) — which is what makes it safe to let
-// an endpoint on somebody else's network contribute to a credential at all.
+// tid, jti, typ, iss, iat and exp — and amr, auth_time and mfa_at, the
+// session's authentication context — *after* the merge, in any letter case
+// since core v0.20.0, so a builder cannot retype a token or rebind its session
+// (token.go) — which is what makes it safe to let an endpoint on somebody
+// else's network contribute to a credential at all.
 //
 // ── failing closed (decision D-10) ───────────────────────────────────────────
 //
@@ -223,8 +225,9 @@ func claimsBuilder(hook *auth.ClaimsWebhook) auth.TokenClaimsBuilder {
 //
 // The reserved-name check is auth.UserFieldClaims itself, applied to a
 // one-entry table, and it is deliberately not a list of names copied into this
-// file. sid, tid, jti, typ, iss, iat and exp are reserved because issueToken
-// writes them after the merge; that list belongs to the core and changes with
+// file. sid, tid, jti, typ, iss, iat and exp (and, since the core's U8 and
+// v0.20.0, amr, auth_time and mfa_at, matched case-insensitively) are reserved
+// because issueToken writes them after the merge; that list belongs to the core and changes with
 // it, and a copy here would keep accepting a name the day the core reserved it
 // — which is precisely the failure it exists to prevent, since issueToken
 // discards such a claim silently on every mint. A constant is run through the
