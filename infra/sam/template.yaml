@@ -765,7 +765,7 @@ Parameters:
   #
   # The mirror image of the block above: this deployment mints nothing and
   # verifies tokens another issuer signed, against that issuer's JWKS. Turning it
-  # on UNMOUNTS the whole credential surface — all nineteen routes that create,
+  # on UNMOUNTS the whole credential surface — all twenty-one routes that create,
   # prove, deliver or change a credential, /register and /login among them — so
   # do not turn it on for a stack that is supposed to log people in.
   #
@@ -780,7 +780,7 @@ Parameters:
   # The verifier it builds is NOT mounted on anything in this artifact: this
   # function serves the imported adapter's route table and nothing else, and the
   # guard is exported (App.ResourceServerGuard) for a host that embeds the
-  # package. In this stack, turning the knob on removes nineteen routes and adds
+  # package. In this stack, turning the knob on removes twenty-one routes and adds
   # no verification to the ones that remain. docs/oidc.md §4.
   # -----------------------------------------------------------------------
 

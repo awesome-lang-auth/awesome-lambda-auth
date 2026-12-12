@@ -129,11 +129,12 @@ refused at cold start rather than published twice under one `kid`.
 The mirror image: `resourceServer.enabled` makes this deployment a consumer of
 another issuer's tokens. It does two things.
 
-**It unmounts the credential surface.** All nineteen routes that create, prove,
+**It unmounts the credential surface.** All twenty-one routes that create, prove,
 deliver or change a credential — `/register`, `/login`, `/refresh`, the password
-and email flows, magic link, SMS, 2FA — answer 404. The reference unmounts six of
-them and leaves the other thirteen mounted to fail at runtime against a database
-that is not there; gating all nineteen is the core deviation
+and email flows, magic link, SMS, 2FA, the session step-up — answer 404. The
+reference unmounts six of them, leaves the other thirteen mounted to fail at
+runtime against a database that is not there, and has no step-up routes; gating
+all twenty-one is the core deviation
 `resource-server-gates-all-credential-routes`
 ([reference-issues.md](spec/reference-issues.md) N26).
 
@@ -151,7 +152,7 @@ which is what the reference's `createJwksAuthMiddleware` is for too.
 `auth`, and `infra/sam` deploys one function, whose surface is the imported
 adapter's route table and nothing else — every route on it belongs to the core.
 There is no authorizer binary here and the SAM template wires none, so in a
-deployed stack this knob does exactly one thing: it removes nineteen routes. The
+deployed stack this knob does exactly one thing: it removes twenty-one routes. The
 guard is an export, for a host that embeds this package and has routes of its own
 to protect; mounting it in front of somebody else's API behind an API Gateway or
 an ALB would be a second deliverable, and this block does not ship one. The

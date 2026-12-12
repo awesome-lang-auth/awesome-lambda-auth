@@ -1293,7 +1293,7 @@ issuer signed.
 | `resourceServer.jwksCacheTtlMs` | integer > 0 | `3600000` | `AWESOME_AUTH_RS_JWKS_CACHE_TTL_MS` |
 | `resourceServer.jwksFetchTimeoutMs` | integer > 0 | `5000` | `AWESOME_AUTH_RS_JWKS_FETCH_TIMEOUT_MS` |
 
-**Turning it on unmounts the credential surface.** All nineteen routes that
+**Turning it on unmounts the credential surface.** All twenty-one routes that
 create, prove, deliver or change a credential — `/register` and `/login` among
 them — answer 404. Do not turn it on for a stack that is supposed to log people
 in.
@@ -1311,7 +1311,7 @@ It is built at cold start with the cache and timeout above and exposed as
 instance's own HS256 session, because the commonest resource-server deployment is
 the hybrid that needs exactly that. `cmd/auth` mounts the guard on nothing: every
 route it serves is the imported adapter's, and there is no second binary and no
-SAM wiring that consults it. So on a deployed stack this knob removes nineteen
+SAM wiring that consults it. So on a deployed stack this knob removes twenty-one
 routes and adds no verification; the export is for a host that embeds this
 package, and the cold-start log line says exactly that. [oidc.md](oidc.md) §4 has
 the reasoning.
@@ -1322,7 +1322,7 @@ it. The cold start refuses by name rather than letting the core complain about a
 knob you were told to leave out.
 
 **`security.jwt.refreshTokenSecret` is not read.** No route here verifies a
-refresh token (`/refresh` is one of the nineteen), so RS-1 does not check it and
+refresh token (`/refresh` is one of the twenty-one), so RS-1 does not check it and
 the core is not given it — whatever its length — and the cold start reports a
 configured one as unwired. The routes a resource server still mounts that open
 a session (the OAuth callback, `/link-verify`) sign the refresh token with the

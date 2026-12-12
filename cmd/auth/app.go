@@ -196,7 +196,7 @@ type App struct {
 	// middleware this cold start installs. See the header of idp.go.
 	//
 	// What resource-server mode does do to the deployed artifact is subtract:
-	// HTTPConfig.ResourceServer unmounts all nineteen credential routes. That is
+	// HTTPConfig.ResourceServer unmounts all twenty-one credential routes. That is
 	// immediate and total, and it is the whole of the knob's effect here.
 	ResourceServerGuard func(http.Handler) http.Handler
 
@@ -1117,7 +1117,7 @@ func httpConfig(cfg *config.Config) auth.HTTPConfig {
 		},
 		CSRF: auth.CSRFConfig{Enabled: cfg.Security.CSRF.Enabled},
 		UI:   uiOptions(cfg),
-		// Resource-server mode: the adapter registers none of the nineteen
+		// Resource-server mode: the adapter registers none of the twenty-one
 		// routes that create, prove, deliver or change a credential, so each of
 		// them answers 404 rather than reaching a handler with no issuer behind
 		// it (auth.ResourceServerGatedRoutes). This is the half of the knob that

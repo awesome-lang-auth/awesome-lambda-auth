@@ -1185,7 +1185,7 @@ func TestIdentityProviderAndResourceServerAreMutuallyExclusive(t *testing.T) {
 }
 
 // TestResourceServerColdStartLogDoesNotClaimAMountedVerifier: the knob's whole
-// effect on this artifact is subtraction — nineteen routes go away — and the
+// effect on this artifact is subtraction — twenty-one routes go away — and the
 // verifier it builds is an export nothing here consults. An operator reading
 // "resource-server mode wired" must not conclude that requests are being
 // checked against the issuer's JWKS by this deployment.
