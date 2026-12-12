@@ -973,13 +973,17 @@ func validateRateLimit(c *Config, d *diagnostics) {
 
 // rateLimitEndpoints is the set of endpoints the built-in limiter can be pointed
 // at. They are the unauthenticated, credential-guessable ones — a limiter on
-// anything else would be theatre. accept-invitation names a route that exists
+// anything else would be theatre — and one authenticated route that sends a
+// paid message: 2fa-step-up, POST <prefix>/2fa/step-up, whose {"method":"sms"}
+// texts a code to the session's bound phone on the strength of an access token,
+// and which the core leaves to HTTPConfig.RateLimiter to throttle (its own
+// budget counts codes, not sends). accept-invitation names a route that exists
 // only with invitations.enabled; naming it without them watches a path nothing
 // serves, which costs nothing.
 var rateLimitEndpoints = []string{
 	"login", "register", "refresh", "forgot-password", "reset-password",
 	"magic-link", "sms-code", "2fa-verify", "verify-email", "resend-verification",
-	"accept-invitation",
+	"accept-invitation", "2fa-step-up",
 }
 
 // RateLimitEndpoints returns the vocabulary rateLimit.scope accepts.

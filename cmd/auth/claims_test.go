@@ -275,6 +275,11 @@ func TestExtraClaimsCannotNameABaseOrReservedClaim(t *testing.T) {
 		{"a reserved session claim as a constant", `{"typ": {"const": "access"}}`, "security.jwt.extraClaims.typ"},
 		{"a reserved session claim from a user field", `{"sid": {"fromUserField": "id"}}`, "security.jwt.extraClaims.sid"},
 		{"the issuer claim", `{"iss": {"const": "https://evil.example.test"}}`, "security.jwt.extraClaims.iss"},
+		// core v0.20.0: mfa_at is reserved, and every reserved name is matched
+		// as encoding/json matches a field, without regard to case.
+		{"the step-up claim", `{"mfa_at": {"const": 0}}`, "security.jwt.extraClaims.mfa_at"},
+		{"the step-up claim in another case", `{"MFA_AT": {"fromUserField": "id"}}`, "security.jwt.extraClaims.MFA_AT"},
+		{"a reserved session claim in another case", `{"Exp": {"const": 1}}`, "security.jwt.extraClaims.Exp"},
 		{"an unknown user field", `{"secretHash": {"fromUserField": "passwordHash"}}`, "security.jwt.extraClaims.secretHash"},
 	}
 
@@ -733,6 +738,9 @@ func TestNoClaimsConfigurationWiresNoBuilder(t *testing.T) {
 		// The session's authentication context (core U8): written from the
 		// session, never by a hook, so they are on every access token.
 		"amr": true, "auth_time": true,
+		// mfa_at (core v0.20.0) is on a token only once its session presented
+		// a second factor; a password-only login has none.
+		"mfa_at": false,
 	}
 	for name := range claims {
 		if !want[name] {

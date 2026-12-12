@@ -784,7 +784,7 @@ func checkRS8ResourceServerJWKS(c *Config, d *diagnostics) {
 // combination is a deployment that contradicts its own configuration in the one
 // direction that matters.
 //
-// Resource-server mode exists to remove the credential surface: all nineteen
+// Resource-server mode exists to remove the credential surface: all twenty-one
 // routes that create, prove, deliver or change a credential answer 404, and
 // every document in this product says so in those words. Identity-provider mode
 // mounts POST <prefix>/authorize, which takes an email and a password and

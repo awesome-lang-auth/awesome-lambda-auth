@@ -542,8 +542,9 @@ mounted there and its mail carries the language.
 
 Every token this deployment mints carries six base claims — `sub`, `email`,
 `role`, `loginProvider`, `isEmailVerified`, `isTotpEnabled` — and seven session
-claims: `sid`, `tid`, `jti`, `typ`, `iss`, `iat`, `exp`. These two knobs add to
-that set. They replace the reference's `buildTokenPayload(user)` callback, which
+claims: `sid`, `tid`, `jti`, `typ`, `iss`, `iat`, `exp` — plus the session's
+authentication context, `amr`, `auth_time` and, once the session has presented a
+second factor, `mfa_at`. These two knobs add to that set. They replace the reference's `buildTokenPayload(user)` callback, which
 is in-process code a configuration document cannot carry: the table covers
 "copy a field" and "write a constant", the webhook covers everything that has to
 be computed.
@@ -646,8 +647,10 @@ token into CloudWatch once per `/me` for as long as it lasts. The same holds for
 report to the log.
 
 **The receiver cannot retype a token or rebind its session.** `sid`, `tid`,
-`jti`, `typ`, `iss`, `iat` and `exp` are written after the merge and a returned
-value under those names is discarded. It *can* override the six base claims, as
+`jti`, `typ`, `iss`, `iat`, `exp`, `amr`, `auth_time` and `mfa_at` are written
+after the merge and a returned value under those names is discarded — matched
+without regard to case since core `v0.20.0`, so `Exp` or `MFA_AT` is discarded
+too, and `security.jwt.extraClaims` refuses such a name at cold start. It *can* override the six base claims, as
 the reference's callback can — so point this only at a receiver you own.
 
 ```json
@@ -1293,7 +1296,7 @@ issuer signed.
 | `resourceServer.jwksCacheTtlMs` | integer > 0 | `3600000` | `AWESOME_AUTH_RS_JWKS_CACHE_TTL_MS` |
 | `resourceServer.jwksFetchTimeoutMs` | integer > 0 | `5000` | `AWESOME_AUTH_RS_JWKS_FETCH_TIMEOUT_MS` |
 
-**Turning it on unmounts the credential surface.** All nineteen routes that
+**Turning it on unmounts the credential surface.** All twenty-one routes that
 create, prove, deliver or change a credential — `/register` and `/login` among
 them — answer 404. Do not turn it on for a stack that is supposed to log people
 in.
@@ -1311,7 +1314,7 @@ It is built at cold start with the cache and timeout above and exposed as
 instance's own HS256 session, because the commonest resource-server deployment is
 the hybrid that needs exactly that. `cmd/auth` mounts the guard on nothing: every
 route it serves is the imported adapter's, and there is no second binary and no
-SAM wiring that consults it. So on a deployed stack this knob removes nineteen
+SAM wiring that consults it. So on a deployed stack this knob removes twenty-one
 routes and adds no verification; the export is for a host that embeds this
 package, and the cold-start log line says exactly that. [oidc.md](oidc.md) §4 has
 the reasoning.
@@ -1322,7 +1325,7 @@ it. The cold start refuses by name rather than letting the core complain about a
 knob you were told to leave out.
 
 **`security.jwt.refreshTokenSecret` is not read.** No route here verifies a
-refresh token (`/refresh` is one of the nineteen), so RS-1 does not check it and
+refresh token (`/refresh` is one of the twenty-one), so RS-1 does not check it and
 the core is not given it — whatever its length — and the cold start reports a
 configured one as unwired. The routes a resource server still mounts that open
 a session (the OAuth callback, `/link-verify`) sign the refresh token with the
@@ -1662,6 +1665,7 @@ validates the vocabulary; `cmd/auth/ratelimit.go` holds the table below, and
 | `verify-email` | `GET <prefix>/verify-email` | the client address |
 | `resend-verification` | `POST <prefix>/send-verification-email` | the client address |
 | `accept-invitation` | `POST <prefix>/invitations/accept`, mounted only with `invitations.enabled` (§21) | the client address |
+| `2fa-step-up` | `POST <prefix>/2fa/step-up` (session step-up, core `v0.20.0`; the `GET …/methods` list is not counted) | the client address |
 
 The subject column is what each route's handler acts on, and §14.2 says how it is
 read. On every row, a body that names none of it falls back to the client
@@ -1669,7 +1673,7 @@ address.
 
 The default scope is the five flows `docs/spec/data-model.md` §1.5 row #61 names
 — the ones where a guess costs an attacker nothing and where there is no session
-to lose. The other six are nameable and deliberately off: `refresh` and
+to lose. The other seven are nameable and deliberately off: `refresh` and
 `verify-email` are spent by a client holding a token it was given, and limiting
 them by default would throttle ordinary use of a working deployment to defend
 against guessing a 256-bit value. `accept-invitation` is the same kind of
@@ -1677,6 +1681,16 @@ against guessing a 256-bit value. `accept-invitation` is the same kind of
 any token is known to be bad, each call costs a decode, a SHA-256 and a
 consistent read of the table, so a realm that turns invitations on names it to
 bound a flood from one address. Distributed floods belong at the edge (§14.2).
+
+`2fa-step-up` is the one authenticated route in the table. `POST
+<prefix>/2fa/step-up` with `{"method":"sms"}` texts a code to the phone the
+session is bound to, and the core budgets the *codes* a session may present
+(five, then the session is revoked) but not the *sends*: it leaves those to this
+limiter. Off by default, because a TOTP-only deployment has nothing to protect
+and a default on an authenticated route would count every step-up of an office
+behind one NAT together. A deployment with `sms` delivery that lets its users
+step up by SMS names it — `"scope": [..., "2fa-step-up"]` — so a stolen access
+token cannot have the deployment text its owner without bound.
 
 **Nothing here mounts a route.** The limiter is a middleware over the whole mux
 that matches on the resolved `http.apiPrefix` plus a path suffix, so moving the

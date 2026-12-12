@@ -37,7 +37,7 @@ awesome-lambda-auth is a **deployable product** (Cognito-style), not a library: 
 | `tokens.accountLinkTtlMinutes` | number | `[new]` — hardcoded 1 h (`src/router/auth.router.ts:1526`) | integer ≥ 5 | `AWESOME_AUTH_TOKENS_ACCOUNT_LINK_TTL_MINUTES` |
 | `tokens.magicLinkTtlMinutes` | number | `[new]` — hardcoded 15 min (`src/strategies/magic-link/magic-link.strategy.ts:21`) | integer ≥ 1 | `AWESOME_AUTH_TOKENS_MAGIC_LINK_TTL_MINUTES` |
 
-**Addendum — `security.jwt.extraClaims` claim names (P3).** The validation column above says keys must not collide with the six base claims, and that is the whole of what a *reference* reader needs. Implementing it turned up a second class that must be refused and is not visible from the reference at all: the session claims the library writes after the hook's result is merged — `sid`, `tid`, `jti`, `typ`, `iss`, `iat`, `exp`. An entry under one of those names is discarded on every mint, silently, so it is refused at start with the entry's dotted path instead. A `fromUserField` outside the allowlist (`id`, `email`, `role`, `tenantId`, `firstName`, `lastName`, `phoneNumber`, `isEmailVerified`, `isTotpEnabled`, `loginProvider`) is refused on the same grounds.
+**Addendum — `security.jwt.extraClaims` claim names (P3).** The validation column above says keys must not collide with the six base claims, and that is the whole of what a *reference* reader needs. Implementing it turned up a second class that must be refused and is not visible from the reference at all: the session claims the library writes after the hook's result is merged — `sid`, `tid`, `jti`, `typ`, `iss`, `iat`, `exp`, and the authentication context `amr`, `auth_time`, `mfa_at` (core `v0.20.0`; every reserved name is matched case-insensitively). An entry under one of those names is discarded on every mint, silently, so it is refused at start with the entry's dotted path instead. A `fromUserField` outside the allowlist (`id`, `email`, `role`, `tenantId`, `firstName`, `lastName`, `phoneNumber`, `isEmailVerified`, `isTotpEnabled`, `loginProvider`) is refused on the same grounds.
 
 **Addendum — `security.jwt.claimsWebhook.secret` (product addition, P3).** This block was specified as a url and a timeout. The signing secret is added, and is **required whenever the url is set**, for two reasons that do not depend on the delivery webhook's (§1.5): the request body is `{"user": <the profile as GET /me renders it>}`, so an unsigned receiver cannot tell this deployment's question from anyone else's and anything that can reach the endpoint can ask it about a user; and the answer becomes claims in the token every downstream consumer authorises on, so an unsigned receiver cannot be told apart from whatever answers on that address first. A url without the secret, and a secret reference without a url, are both refused at start. Like §1.5's it is a `[secret]` in the §3 sense — a reference to Secrets Manager, SSM or, for development, an environment variable — and not a reference-compat knob: the reference has no claims webhook, only the in-process `buildTokenPayload` callback this replaces (§3.1). Argued in `decisions.md` D-19.
 
@@ -302,8 +302,9 @@ decided here, implemented in `cmd/auth/ratelimit.go` and
 
 The accepted names are `login`, `register`, `refresh`, `forgot-password`,
 `reset-password`, `magic-link`, `sms-code`, `2fa-verify`, `verify-email`,
-`resend-verification`, `accept-invitation` (`internal/config`
-`RateLimitEndpoints()`; the last is the route `invitations.enabled` mounts). A
+`resend-verification`, `accept-invitation`, `2fa-step-up` (`internal/config`
+`RateLimitEndpoints()`; `accept-invitation` is the route `invitations.enabled`
+mounts, `2fa-step-up` the session step-up of core `v0.20.0`, off by default). A
 name is a **flow**, not a path: `magic-link` covers `/magic-link/send` and
 `/magic-link/verify`, `sms-code` covers `/sms/send` and `/sms/verify`. The
 name-to-route table is in `cmd/auth/ratelimit.go` and

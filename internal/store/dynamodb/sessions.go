@@ -24,12 +24,34 @@ const (
 	attrRevokedGen    = "revokedGen"
 	// attrAuthMethods is Session.AuthMethods, the RFC 8176 amr the core puts on
 	// every access token of the session. An L of S, not an SS: the order is the
-	// order the factors were presented in, and a set would reorder it. Written
-	// once at creation and never by rotation or revocation (their UpdateItem
+	// order the factors were presented in, and a set would reorder it. Written at
+	// creation and by a session step-up (RecordSecondFactor, which adds the
+	// factor it verified), and never by rotation or revocation (their UpdateItem
 	// attribute lists do not name it), so a refresh reads back what the login
-	// recorded. Absent on a session created before it existed, or by a path that
-	// recorded nothing; the core then mints no amr.
+	// and any step-up since recorded. Absent on a session created before it
+	// existed, or by a path that recorded nothing; the core then mints no amr.
 	attrAuthMethods = "amr"
+	// The session step-up's attributes (awesome-go-auth v0.20.0,
+	// session_step_up.go). Each is written by CreateSession when the core set
+	// it and left out when it is zero, so a row written before they existed
+	// reads back as a session that never presented a second factor, is bound
+	// to nothing and has spent no attempt — which the core answers by putting
+	// no mfa_at on its tokens and refusing its step-up (403
+	// REAUTHENTICATION_REQUIRED) until the user signs in again: the safe side.
+	// Like attrAuthMethods, none is named by rotation or revocation.
+	//
+	// attrMFAAt is Session.MFAAt, the mfa_at claim: when the session last
+	// presented a second factor. Written at creation and by RecordSecondFactor.
+	attrMFAAt = "mfaAt"
+	// attrTOTPBinding and attrPhoneBinding are Session.TOTPBinding and
+	// Session.PhoneBinding, the keyed fingerprints of the factors the session
+	// may step up with. Written once, at creation.
+	attrTOTPBinding  = "totpBinding"
+	attrPhoneBinding = "phoneBinding"
+	// attrStepUpAttempts is Session.StepUpAttempts, the step-up codes counted
+	// since the last one accepted. ADDed by RecordStepUpAttempt, reset to zero
+	// by RecordSecondFactor.
+	attrStepUpAttempts = "stepUpAttempts"
 )
 
 // Revocation reasons. They are stored, not derived, because the reason a session
@@ -38,6 +60,9 @@ const (
 	reasonLogout = "logout"
 	reasonAdmin  = "admin_revoke"
 	reasonReplay = "refresh_replay"
+	// reasonStepUpBudget is the session a wrong step-up code ended: the
+	// attempt that took it past auth.StepUpFailureLimit (RecordStepUpAttempt).
+	reasonStepUpBudget = "step_up_budget"
 )
 
 // firstGen is the generation a freshly created session starts at. It counts
@@ -74,6 +99,12 @@ func (s *Store) sessionItem(sess auth.Session, gen, epoch int64) item {
 	it.avIf(attrAuthMethods, len(sess.AuthMethods) > 0, func() types.AttributeValue {
 		return stringListAV(sess.AuthMethods)
 	})
+	it.tp(attrMFAAt, sess.MFAAt)
+	it.s(attrTOTPBinding, sess.TOTPBinding)
+	it.s(attrPhoneBinding, sess.PhoneBinding)
+	if sess.StepUpAttempts > 0 {
+		it.n(attrStepUpAttempts, int64(sess.StepUpAttempts))
+	}
 	return it
 }
 
@@ -140,6 +171,9 @@ func sessionFromItem(m map[string]types.AttributeValue) (auth.Session, error) {
 		UserID:           getS(m, attrUserID),
 		TenantID:         getS(m, attrTenantID),
 		RefreshTokenHash: getS(m, attrRefreshHash),
+		TOTPBinding:      getS(m, attrTOTPBinding),
+		PhoneBinding:     getS(m, attrPhoneBinding),
+		StepUpAttempts:   int(getN(m, attrStepUpAttempts)),
 	}
 	if methods := stringListFromAV(m[attrAuthMethods]); len(methods) > 0 {
 		sess.AuthMethods = methods
@@ -152,6 +186,9 @@ func sessionFromItem(m map[string]types.AttributeValue) (auth.Session, error) {
 		return auth.Session{}, err
 	}
 	if sess.RevokedAt, err = getTimePtr(m, attrRevokedAt); err != nil {
+		return auth.Session{}, err
+	}
+	if sess.MFAAt, err = getTimePtr(m, attrMFAAt); err != nil {
 		return auth.Session{}, err
 	}
 	return sess, nil
@@ -413,6 +450,12 @@ func (s *Store) getSessionItem(ctx context.Context, sessionID string) (map[strin
 // core calls it to revoke (Logout sets RevokedAt, service.go:178-180) and to
 // rotate (Refresh replaces the hash and expiry, service.go:157-159), and the two
 // need opposite conditions, so they are split here on the only signal available.
+//
+// Neither path writes the whole row: each is an UpdateItem with its own
+// attribute list. So the copy a refresh read and writes back cannot undo what
+// a session step-up wrote in between — AuthMethods, MFAAt and StepUpAttempts
+// are on neither list, which is what awesome-go-auth's
+// SessionAuthenticationStore asks of UpdateSession (session_step_up.go).
 func (s *Store) UpdateSession(ctx context.Context, sess auth.Session) error {
 	if err := s.checkSession(sess); err != nil {
 		return err

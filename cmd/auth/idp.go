@@ -86,7 +86,7 @@ import (
 // one is the part a reader should not have to guess at.
 //
 // The core's HTTPConfig.ResourceServer unmounts the whole credential surface —
-// nineteen routes, everything that creates, proves, delivers or changes a
+// twenty-one routes, everything that creates, proves, delivers or changes a
 // credential (auth.ResourceServerGatedRoutes). That is real, immediate, and it
 // is the whole of what the knob does to this artifact.
 //
@@ -105,7 +105,7 @@ import (
 // mounted it in front of somebody else's API would be a second deliverable, and
 // this block does not ship one. The cold-start log says so in those terms, so
 // that an operator who turns the knob on is not told a verifier is on duty when
-// what actually happened is that nineteen routes went away.
+// what actually happened is that twenty-one routes went away.
 //
 // Building it at cold start is still worth it: a misconfigured JWKS URL is then
 // a failed deployment rather than a 401 on every request of whatever does

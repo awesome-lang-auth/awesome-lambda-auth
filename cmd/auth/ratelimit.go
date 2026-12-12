@@ -410,6 +410,15 @@ var rateLimitRoutes = map[string][]rateLimitRoute{
 	// table before the token is known to be bad, so the budget bounds a
 	// flood from one address.
 	"accept-invitation": {{http.MethodPost, "/invitations/accept", nil}},
+
+	// The session step-up (core v0.20.0). Authenticated, unlike everything
+	// above, and named for the SMS it sends: {"method":"sms"} texts a code to
+	// the session's bound phone, and the core counts codes against the
+	// session (auth.StepUpFailureLimit) but leaves sends to this limiter. Keyed
+	// by the client address: the body names no account, and the access token
+	// is not read here, as no token is anywhere in this table. Off by default,
+	// like refresh — a deployment that offers SMS step-up names it.
+	"2fa-step-up": {{http.MethodPost, "/2fa/step-up", nil}},
 }
 
 // rateLimitCounter is the shared counter, discovered structurally on whatever
