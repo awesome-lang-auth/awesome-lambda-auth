@@ -114,6 +114,38 @@ func TestTheLoaderAcceptsOnlyWhatTheCoreAccepts(t *testing.T) {
 		}
 	})
 
+	// twoFactor.changeMaxAgeMinutes (core v0.21.0) copies the core's range
+	// too, and 0 keeps the core's default.
+	t.Run("twoFactor.changeMaxAgeMinutes", func(t *testing.T) {
+		t.Parallel()
+		if got, want := time.Duration(config.MinSecondFactorChangeMaxAgeMinutes)*time.Minute, auth.MinSecondFactorChangeMaxAge; got != want {
+			t.Errorf("config.MinSecondFactorChangeMaxAgeMinutes is %s, the core's floor is %s", got, want)
+		}
+		if got, want := time.Duration(config.MaxSecondFactorChangeMaxAgeMinutes)*time.Minute, auth.MaxSecondFactorChangeMaxAge; got != want {
+			t.Errorf("config.MaxSecondFactorChangeMaxAgeMinutes is %s, the core's ceiling is %s", got, want)
+		}
+		if got, want := time.Duration(config.DefaultSecondFactorChangeMaxAgeMinutes)*time.Minute, auth.DefaultSecondFactorChangeMaxAge; got != want {
+			t.Errorf("config.DefaultSecondFactorChangeMaxAgeMinutes is %s, what 0 keeps (the core's default) is %s", got, want)
+		}
+		for _, minutes := range []int{-1, 0, 1, 60, 61} {
+			env := with(baseEnv(), "AWESOME_AUTH_2FA_CHANGE_MAX_AGE_MINUTES", fmt.Sprint(minutes))
+			_, loadErr := config.Load(context.Background(), config.Options{Getenv: envFunc(env)})
+			coreErr := coreAccepts(auth.WithSecondFactorChangeMaxAge(time.Duration(minutes) * time.Minute))
+			if (loadErr == nil) != (coreErr == nil) {
+				t.Errorf("%d minutes: the loader says %v and the core says %v", minutes, loadErr, coreErr)
+				continue
+			}
+			if loadErr == nil {
+				app, err := New(context.Background(), Options{Getenv: envFunc(env), Logger: discardLogger(), Stores: memoryStores})
+				if err != nil {
+					t.Errorf("%d minutes loaded and then did not start: %v", minutes, err)
+					continue
+				}
+				app.Close()
+			}
+		}
+	})
+
 	t.Run("security.forgotPassword.minResponseMs", func(t *testing.T) {
 		t.Parallel()
 		for _, ms := range []int{-1, 0, 1, config.MaxForgotPasswordMinResponseMs, config.MaxForgotPasswordMinResponseMs + 1} {

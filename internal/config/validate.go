@@ -353,7 +353,29 @@ func validateTwoFactor(c *Config, d *diagnostics) {
 			"is set while twoFactor.enrolOnLogin is off: no enrolment token is minted, so the window bounds nothing -- the 2FA_SETUP_REQUIRED tempToken is then the step-up token, which keeps its own five minutes",
 			"set twoFactor.enrolOnLogin: true, or remove this key")
 	}
+
+	// The second-factor change window: 0 keeps the core's ten minutes,
+	// anything else is the core's own range, which it would refuse at New with
+	// no key named.
+	if m := c.TwoFactor.ChangeMaxAgeMinutes; m != 0 && (m < MinSecondFactorChangeMaxAgeMinutes || m > MaxSecondFactorChangeMaxAgeMinutes) {
+		d.errf("", "twoFactor.changeMaxAgeMinutes",
+			fmt.Sprintf("%d minutes is outside the %d-%d the core accepts for how recent a second factor must be to change one", m, MinSecondFactorChangeMaxAgeMinutes, MaxSecondFactorChangeMaxAgeMinutes),
+			fmt.Sprintf("set a value between %d and %d, or 0 to keep the default of %d minutes", MinSecondFactorChangeMaxAgeMinutes, MaxSecondFactorChangeMaxAgeMinutes, DefaultSecondFactorChangeMaxAgeMinutes))
+	}
 }
+
+// MinSecondFactorChangeMaxAgeMinutes and MaxSecondFactorChangeMaxAgeMinutes
+// bound twoFactor.changeMaxAgeMinutes, and
+// DefaultSecondFactorChangeMaxAgeMinutes is what 0 keeps. They are the core's
+// auth.MinSecondFactorChangeMaxAge, auth.MaxSecondFactorChangeMaxAge and
+// auth.DefaultSecondFactorChangeMaxAge in minutes, written out because this
+// package does not import the core; cmd/auth
+// TestTheLoaderAcceptsOnlyWhatTheCoreAccepts holds them to each other.
+const (
+	MinSecondFactorChangeMaxAgeMinutes     = 1
+	MaxSecondFactorChangeMaxAgeMinutes     = 60
+	DefaultSecondFactorChangeMaxAgeMinutes = 10
+)
 
 // MinEnrolmentTokenTTLMinutes and MaxEnrolmentTokenTTLMinutes bound
 // twoFactor.enrolmentTokenTtlMinutes. They are the core's own

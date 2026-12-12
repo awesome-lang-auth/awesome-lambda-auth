@@ -125,7 +125,23 @@ func twoFactorOptions(cfg *config.Config) []auth.Option {
 		// loader has refused anything outside 1..30 and anything set without
 		// enrolOnLogin.
 		auth.WithEnrolmentTokenTTL(time.Duration(cfg.TwoFactor.EnrolmentTokenTTLMinutes) * time.Minute),
+		// twoFactor.changeMaxAgeMinutes (core v0.21.0): how recent a second
+		// factor must be to change the account's. 0 is the core's own "keep
+		// ten minutes"; the loader has refused anything outside 1..60. The
+		// gate itself stays on: auth.WithSecondFactorChangeWithoutStepUp is
+		// deliberately not passed.
+		auth.WithSecondFactorChangeMaxAge(time.Duration(cfg.TwoFactor.ChangeMaxAgeMinutes) * time.Minute),
 	}
+}
+
+// secondFactorChangeMinutes is the second-factor change window as deployed,
+// for the cold-start line: the configured window, or the core's ten minutes
+// that 0 keeps.
+func secondFactorChangeMinutes(cfg *config.Config) int {
+	if m := cfg.TwoFactor.ChangeMaxAgeMinutes; m > 0 {
+		return m
+	}
+	return config.DefaultSecondFactorChangeMaxAgeMinutes
 }
 
 // enrolmentTokenMinutes is the enrolment token's lifetime as deployed, for the

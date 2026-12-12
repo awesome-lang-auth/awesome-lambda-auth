@@ -541,6 +541,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		slog.Bool("twoFactorRequired", cfg.TwoFactor.Required),
 		slog.Bool("twoFactorEnrolOnLogin", cfg.TwoFactor.EnrolOnLogin),
 		slog.Int("twoFactorEnrolmentTokenTtlMinutes", enrolmentTokenMinutes(cfg)),
+		slog.Int("twoFactorChangeMaxAgeMinutes", secondFactorChangeMinutes(cfg)),
 		slog.Bool("sessionsRevokeOnPasswordReset", cfg.Sessions.RevokeOnPasswordReset))
 
 	return app, nil

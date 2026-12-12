@@ -89,9 +89,10 @@ func TestTOTPIssuerDefaultsToTheSchemaLiteral(t *testing.T) {
 // issuer is not passed, because there is no configuration in which it is empty
 // — validate.go refuses that — and a gate here could only disagree with
 // validation. The policy options ride with it, as written, so the count is
-// four on every document — the enrolment window included, whose 0 is the core's
-// own default; TestTwoFactorOptionsCarryThePolicy (realm_test.go) pins what they
-// carry.
+// five on every document — the enrolment window and the second-factor change
+// window included, whose 0 is each the core's own default;
+// TestTwoFactorOptionsCarryThePolicy (realm_test.go) and
+// TestSecondFactorChangeWindowReachesTheCore pin what they carry.
 func TestTwoFactorOptionsIsUnconditional(t *testing.T) {
 	t.Parallel()
 
@@ -100,10 +101,11 @@ func TestTwoFactorOptionsIsUnconditional(t *testing.T) {
 		with(baseEnv(), "AWESOME_AUTH_2FA_APP_NAME", "Example Identity"),
 		with(baseEnv(), "AWESOME_AUTH_2FA_REQUIRED", "true", "AWESOME_AUTH_2FA_ENROL_ON_LOGIN", "true"),
 		with(baseEnv(), "AWESOME_AUTH_2FA_REQUIRED", "true", "AWESOME_AUTH_2FA_ENROL_ON_LOGIN", "true", "AWESOME_AUTH_2FA_ENROLMENT_TOKEN_TTL_MINUTES", "15"),
+		with(baseEnv(), "AWESOME_AUTH_2FA_CHANGE_MAX_AGE_MINUTES", "30"),
 	} {
 		cfg := loadTestConfig(t, env)
-		if got := len(twoFactorOptions(cfg)); got != 4 {
-			t.Errorf("twoFactorOptions returned %d options, want exactly 4 (issuer, require2FA, enrolOnLogin, enrolment window) for appName %q", got, cfg.TwoFactor.AppName)
+		if got := len(twoFactorOptions(cfg)); got != 5 {
+			t.Errorf("twoFactorOptions returned %d options, want exactly 5 (issuer, require2FA, enrolOnLogin, enrolment window, second-factor change window) for appName %q", got, cfg.TwoFactor.AppName)
 		}
 	}
 }
