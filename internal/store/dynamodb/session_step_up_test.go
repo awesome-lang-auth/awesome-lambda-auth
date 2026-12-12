@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -348,15 +349,15 @@ type stepUpCore struct {
 	client *awsddb.Client
 }
 
-func newStepUpCore(t *testing.T) stepUpCore {
+func newStepUpCore(t *testing.T, extra ...auth.Option) stepUpCore {
 	t.Helper()
 	store, hooked, client := newHookedStore(t)
-	core, err := auth.New(
+	core, err := auth.New(append([]auth.Option{
 		auth.WithSecret("a-test-signing-secret-of-at-least-32-bytes"),
 		auth.WithUserStore(store),
 		auth.WithSessionStore(store),
 		auth.WithRevokeSessionsOnPasswordReset(true),
-	)
+	}, extra...)...)
 	if err != nil {
 		t.Fatalf("auth.New: %v", err)
 	}
@@ -590,6 +591,103 @@ func TestStepUpBudgetThroughTheCore(t *testing.T) {
 	}
 	if _, err := c.svc.Refresh(ctx, tokens.RefreshToken); !errors.Is(err, auth.ErrSessionRevoked) {
 		t.Fatalf("Refresh after the budget: %v, want ErrSessionRevoked", err)
+	}
+}
+
+// TestSMSStepUpThroughTheCore: the SMS half of the step-up on DynamoDB. The
+// code SendStepUpSMS texts is stored in the account's SMS-code slot under a
+// hash scoped to the session; a wrong code is counted and burns nothing, the
+// right one is spent, moves mfa_at and adds "sms" to amr. A session whose
+// phone changed since it opened is refused before any SMS is sent.
+func TestSMSStepUpThroughTheCore(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	var (
+		mu   sync.Mutex
+		sent []auth.SMSCodeDelivery
+	)
+	c := newStepUpCore(t, auth.WithSMSCodeSender(func(_ context.Context, d auth.SMSCodeDelivery) error {
+		mu.Lock()
+		defer mu.Unlock()
+		sent = append(sent, d)
+		return nil
+	}))
+	lastCode := func() (string, int) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(sent) == 0 {
+			return "", 0
+		}
+		return sent[len(sent)-1].Code, len(sent)
+	}
+
+	email := uniqueEmail("smsstepup")
+	user, _, err := c.svc.Register(ctx, auth.RegisterInput{Email: email, Password: "correct-horse-battery-1"})
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if _, err := c.svc.UpdatePhoneNumber(ctx, auth.AddPhoneInput{UserID: user.ID, TenantID: user.TenantID, PhoneNumber: "+390612345678"}); err != nil {
+		t.Fatalf("UpdatePhoneNumber: %v", err)
+	}
+	login, err := c.svc.LoginWithChallenge(ctx, auth.LoginInput{Email: email, Password: "correct-horse-battery-1"})
+	if err != nil || login.Challenge != nil {
+		t.Fatalf("LoginWithChallenge = %+v, %v; want a password session", login, err)
+	}
+	access := login.Tokens.AccessToken
+	sid := sessionIDOfToken(t, access)
+	if _, ok := tokenClaimUnix(t, access, auth.ClaimMFAAt); ok {
+		t.Fatal("a password-only session carries mfa_at")
+	}
+
+	methods, err := c.svc.StepUpMethods(ctx, access)
+	if err != nil || !slices.Equal(methods, []string{auth.TwoFactorMethodSMS}) {
+		t.Fatalf("StepUpMethods = %v, %v; want [sms]", methods, err)
+	}
+	if err := c.svc.SendStepUpSMS(ctx, access); err != nil {
+		t.Fatalf("SendStepUpSMS: %v", err)
+	}
+	code, n := lastCode()
+	if n != 1 || code == "" {
+		t.Fatalf("SendStepUpSMS sent %d messages", n)
+	}
+	wrong := "000000"
+	if code == wrong {
+		wrong = "111111"
+	}
+	if _, err := c.svc.StepUp(ctx, access, auth.TwoFactorMethodSMS, wrong); !errors.Is(err, auth.ErrInvalidCode) {
+		t.Fatalf("a wrong SMS code: %v, want ErrInvalidCode", err)
+	}
+	if got, _ := c.store.GetSessionByID(ctx, sid); got.StepUpAttempts != 1 {
+		t.Fatalf("the wrong code was counted %d times, want once", got.StepUpAttempts)
+	}
+	stepped, err := c.svc.StepUp(ctx, access, auth.TwoFactorMethodSMS, code)
+	if err != nil {
+		t.Fatalf("StepUp with the texted code: %v", err)
+	}
+	if _, ok := tokenClaimUnix(t, stepped.AccessToken, auth.ClaimMFAAt); !ok {
+		t.Fatal("the stepped-up token carries no mfa_at")
+	}
+	got, err := c.store.GetSessionByID(ctx, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.AuthMethods, []string{auth.AMRPassword, auth.AMRSMS}) || got.MFAAt == nil || got.StepUpAttempts != 0 {
+		t.Fatalf("after the SMS step-up the session is %+v, want amr [pwd sms], mfaAt set, no attempts", got)
+	}
+	if _, err := c.svc.StepUp(ctx, access, auth.TwoFactorMethodSMS, code); !errors.Is(err, auth.ErrInvalidCode) {
+		t.Fatalf("the spent code again: %v, want ErrInvalidCode", err)
+	}
+
+	// The phone moves: the session is bound to the old number, so no SMS
+	// goes out and the methods list is empty.
+	if _, err := c.svc.UpdatePhoneNumber(ctx, auth.AddPhoneInput{UserID: user.ID, TenantID: user.TenantID, PhoneNumber: "+390699999999"}); err != nil {
+		t.Fatalf("UpdatePhoneNumber: %v", err)
+	}
+	if err := c.svc.SendStepUpSMS(ctx, access); !errors.Is(err, auth.ErrReauthenticationRequired) {
+		t.Fatalf("SendStepUpSMS after the phone changed: %v, want ErrReauthenticationRequired", err)
+	}
+	if _, n := lastCode(); n != 1 {
+		t.Fatalf("%d SMS sent, want the first alone", n)
 	}
 }
 
