@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -228,6 +229,44 @@ func TestStepUpRoutesAreServed(t *testing.T) {
 		resp := invoke(t, app, route.method, route.path, jsonHeaders(auth.AuthStrategyHeader, auth.AuthStrategyBearer), nil, "{}")
 		if slices.Contains([]int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented}, resp.StatusCode) {
 			t.Errorf("%s %s = %d %s; the adapter mounts it and the store backs it", route.method, route.path, resp.StatusCode, resp.Body)
+		}
+	}
+}
+
+// TestStepUpIsLimitedByClientAddressWhenNamed: rateLimit.scope 2fa-step-up
+// puts POST <prefix>/2fa/step-up — whose {"method":"sms"} texts a code — under
+// the limiter, keyed by client address; GET …/methods is not counted. The
+// default scope leaves it out.
+func TestStepUpIsLimitedByClientAddressWhenNamed(t *testing.T) {
+	t.Parallel()
+	const budget = 3
+	named := newTestApp(t, with(baseEnv(),
+		"AWESOME_AUTH_RATE_LIMIT_ENABLED", "true",
+		"AWESOME_AUTH_RATE_LIMIT_SCOPE", "2fa-step-up",
+		"AWESOME_AUTH_RATE_LIMIT_MAX", strconv.Itoa(budget),
+	))
+	const body = `{"method":"sms"}`
+	for i := 1; i <= budget; i++ {
+		if resp := invokeFrom(t, named, "203.0.113.70", http.MethodPost, "/auth"+auth.StepUpRoute, body); resp.StatusCode == http.StatusTooManyRequests {
+			t.Fatalf("step-up %d of a budget of %d answered 429", i, budget)
+		}
+	}
+	if resp := invokeFrom(t, named, "203.0.113.70", http.MethodPost, "/auth"+auth.StepUpRoute, body); resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("step-up %d of a budget of %d answered %d %s, want 429", budget+1, budget, resp.StatusCode, resp.Body)
+	}
+	if resp := invokeFrom(t, named, "198.51.100.70", http.MethodPost, "/auth"+auth.StepUpRoute, body); resp.StatusCode == http.StatusTooManyRequests {
+		t.Fatal("another address shares the step-up budget")
+	}
+	for i := 0; i <= budget; i++ {
+		if resp := invokeFrom(t, named, "203.0.113.70", http.MethodGet, "/auth"+auth.StepUpMethodsRoute, ""); resp.StatusCode == http.StatusTooManyRequests {
+			t.Fatal("GET /2fa/step-up/methods is counted")
+		}
+	}
+
+	unnamed := newTestApp(t, with(baseEnv(), "AWESOME_AUTH_RATE_LIMIT_MAX", strconv.Itoa(budget)))
+	for i := 0; i <= budget+1; i++ {
+		if resp := invokeFrom(t, unnamed, "203.0.113.71", http.MethodPost, "/auth"+auth.StepUpRoute, body); resp.StatusCode == http.StatusTooManyRequests {
+			t.Fatal("the default scope limits POST /2fa/step-up")
 		}
 	}
 }

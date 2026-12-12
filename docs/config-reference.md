@@ -1662,6 +1662,7 @@ validates the vocabulary; `cmd/auth/ratelimit.go` holds the table below, and
 | `verify-email` | `GET <prefix>/verify-email` | the client address |
 | `resend-verification` | `POST <prefix>/send-verification-email` | the client address |
 | `accept-invitation` | `POST <prefix>/invitations/accept`, mounted only with `invitations.enabled` (§21) | the client address |
+| `2fa-step-up` | `POST <prefix>/2fa/step-up` (session step-up, core `v0.20.0`; the `GET …/methods` list is not counted) | the client address |
 
 The subject column is what each route's handler acts on, and §14.2 says how it is
 read. On every row, a body that names none of it falls back to the client
@@ -1669,7 +1670,7 @@ address.
 
 The default scope is the five flows `docs/spec/data-model.md` §1.5 row #61 names
 — the ones where a guess costs an attacker nothing and where there is no session
-to lose. The other six are nameable and deliberately off: `refresh` and
+to lose. The other seven are nameable and deliberately off: `refresh` and
 `verify-email` are spent by a client holding a token it was given, and limiting
 them by default would throttle ordinary use of a working deployment to defend
 against guessing a 256-bit value. `accept-invitation` is the same kind of
@@ -1677,6 +1678,16 @@ against guessing a 256-bit value. `accept-invitation` is the same kind of
 any token is known to be bad, each call costs a decode, a SHA-256 and a
 consistent read of the table, so a realm that turns invitations on names it to
 bound a flood from one address. Distributed floods belong at the edge (§14.2).
+
+`2fa-step-up` is the one authenticated route in the table. `POST
+<prefix>/2fa/step-up` with `{"method":"sms"}` texts a code to the phone the
+session is bound to, and the core budgets the *codes* a session may present
+(five, then the session is revoked) but not the *sends*: it leaves those to this
+limiter. Off by default, because a TOTP-only deployment has nothing to protect
+and a default on an authenticated route would count every step-up of an office
+behind one NAT together. A deployment with `sms` delivery that lets its users
+step up by SMS names it — `"scope": [..., "2fa-step-up"]` — so a stolen access
+token cannot have the deployment text its owner without bound.
 
 **Nothing here mounts a route.** The limiter is a middleware over the whole mux
 that matches on the resolved `http.apiPrefix` plus a path suffix, so moving the

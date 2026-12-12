@@ -302,8 +302,9 @@ decided here, implemented in `cmd/auth/ratelimit.go` and
 
 The accepted names are `login`, `register`, `refresh`, `forgot-password`,
 `reset-password`, `magic-link`, `sms-code`, `2fa-verify`, `verify-email`,
-`resend-verification`, `accept-invitation` (`internal/config`
-`RateLimitEndpoints()`; the last is the route `invitations.enabled` mounts). A
+`resend-verification`, `accept-invitation`, `2fa-step-up` (`internal/config`
+`RateLimitEndpoints()`; `accept-invitation` is the route `invitations.enabled`
+mounts, `2fa-step-up` the session step-up of core `v0.20.0`, off by default). A
 name is a **flow**, not a path: `magic-link` covers `/magic-link/send` and
 `/magic-link/verify`, `sms-code` covers `/sms/send` and `/sms/verify`. The
 name-to-route table is in `cmd/auth/ratelimit.go` and
