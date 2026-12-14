@@ -263,6 +263,15 @@ func secretSlots(c *Config) []secretSlot {
 			env:  "AWESOME_AUTH_OAUTH_" + upperSnake(name) + "_CLIENT_SECRET",
 			get:  func(c *Config) Secret { return c.OAuth.Providers[name].ClientSecret },
 		})
+		if name == "apple" {
+			// Sign in with Apple's .p8 key: the client secret is minted from
+			// it per request (cmd/auth oauth.go).
+			slots = append(slots, secretSlot{
+				path: "oauth.providers.apple.privateKey",
+				env:  "AWESOME_AUTH_OAUTH_APPLE_PRIVATE_KEY",
+				get:  func(c *Config) Secret { return c.OAuth.Providers["apple"].PrivateKey },
+			})
+		}
 	}
 	// The OIDC clients, keyed by client id exactly as the OAuth providers are
 	// keyed by provider name. The id and not the position in the list:

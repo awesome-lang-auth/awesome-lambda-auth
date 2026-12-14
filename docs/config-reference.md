@@ -1027,6 +1027,9 @@ routes, and is gated the same way.
 | `oauth.providers.<name>.native.audiences` | string[] | none — native sign-in off | — (file-only) |
 | `oauth.providers.<name>.native.issuers` | string[] | the preset's, for a built-in provider (refused there); required for a generic one with audiences | — (file-only) |
 | `oauth.providers.<name>.native.jwksUrl` | string (https, or http on loopback) | as above | — (file-only) |
+| `oauth.providers.apple.teamId` | string | none; required on `apple`, refused elsewhere | — (file-only) |
+| `oauth.providers.apple.keyId` | string | none; required on `apple`, refused elsewhere | — (file-only) |
+| `oauth.providers.apple.privateKey` | secret reference (the `.p8` PEM) | none; required on `apple`, refused elsewhere | `AWESOME_AUTH_OAUTH_APPLE_PRIVATE_KEY` |
 | `oauth.providers.<name>.projectId` | string | none | `AWESOME_AUTH_OAUTH_<NAME>_PROJECT_ID` (google, github) |
 | `oauth.provisioning.autoCreate` | boolean | `true` | `AWESOME_AUTH_OAUTH_PROVISIONING_AUTO_CREATE` |
 | `oauth.provisioning.onEmailMatch` | `conflict`\|`reject`\|`link` | `conflict` | `AWESOME_AUTH_OAUTH_PROVISIONING_ON_EMAIL_MATCH` |
@@ -1288,6 +1291,67 @@ as its endpoints (§8.1). `github` issues no id token, and `native` on it is ref
 answers the route `501`, so RS-11 refuses `native.audiences` at start-up,
 naming the store (§8.3). The reference has no native route (core deviation
 `oauth-native-id-token-sign-in`, [`docs/deviations.md`](deviations.md)).
+
+### 8.6 Sign in with Apple
+
+`apple` is the third built-in provider name (the core's `AppleProvider`; the
+reference has no Apple strategy, core deviation
+`sign-in-with-apple-and-revocation-on-deletion`). It signs in **through the
+native route only** (§8.5): Apple answers a browser authorization that asks
+for name or email with a `form_post` to the callback, which this build does
+not serve, so `GET <apiPrefix>/oauth/apple` answers the 404 "not configured"
+stub. A web front end uses Sign in with Apple JS in popup mode, which hands the
+page the same id token and code an app gets, and posts them to the native route.
+
+```json
+{"oauth": {"providers": {"apple": {
+  "clientId": "com.example.app.web",
+  "callbackUrl": "https://auth.example.com/auth/oauth/apple/callback",
+  "teamId": "ABCDE12345",
+  "keyId": "FGHIJ67890",
+  "privateKey": {"secretsManager": "auth/apple-signin-key"},
+  "native": {"audiences": ["com.example.app", "com.example.app.web"]}
+}}}}
+```
+
+- `native.audiences` is required: the app's bundle id, and the Services ID when
+  the web signs in too. Without it the block configures nothing usable and is
+  refused. Apple's issuer (`https://appleid.apple.com`), its keys
+  (`/auth/keys`), token endpoint (`/auth/token`) and revocation endpoint
+  (`/auth/revoke`) come from the preset; overriding any endpoint, `native.issuers`
+  or `native.jwksUrl` is refused as on `google`.
+- `teamId`, `keyId` and `privateKey` replace `clientSecret`, which is refused:
+  Apple authenticates the client with an ES256 JWT minted per request from the
+  `.p8` key (5 minutes, `sub` the client id the user's authorization was made
+  with). `privateKey` is a secret reference like every other (Secrets Manager →
+  SSM → environment); a PEM stored with its line breaks escaped as `\n` is
+  accepted. A key that is not a PKCS #8 P-256 PEM stops the cold start, naming
+  the path and never the key. RS-11 names every one of `clientId`, `teamId`,
+  `keyId`, `privateKey` that is missing. `callbackUrl` is optional: when set it
+  is the `redirect_uri` of a code the web obtained under `clientId` (the
+  Services ID).
+- `email_verified` and `is_private_email` arrive as booleans or as the strings
+  `"true"`/`"false"`; both forms count. A "Hide My Email" relay address
+  (`…@privaterelay.appleid.com`) is the account's verified address, so it passes
+  `requireVerifiedEmail` (§8.2). Mail to it reaches the person only from the
+  sending domains registered with Apple.
+- Apple puts the person's name in no token: the app gets it once, on the first
+  authorization, and may send it as `givenName` / `familyName` beside the token.
+  They name an account the sign-in creates and nothing else.
+
+**The grant is revoked when the account is deleted.** The app should also send
+the single-use `authorizationCode` Sign in with Apple returned. The route
+exchanges it under the client the id token was issued to, checks that the
+answer's id token names the same person, and keeps Apple's refresh token on
+the linked account (the DynamoDB link item's `revocationToken`, on the
+canonical item only, never in the index and never in `GET /linked-accounts`).
+`DELETE <apiPrefix>/account` then revokes it at Apple once
+(`token_type_hint=refresh_token`) and deletes the account's links, as App Store
+Review Guideline 5.1.1(v) asks. A failed exchange does not fail the sign-in (the
+next sign-in with a code stores the token); a failed revocation does not undo
+the deletion and is logged at warning level as `oauth grant not revoked on
+account deletion`, with the user id, the provider account and no token. An
+account that signed in without ever sending a code has nothing to revoke.
 
 ## 9. `idProvider.*`, knob by knob
 

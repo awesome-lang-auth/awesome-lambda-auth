@@ -289,6 +289,9 @@ func validateOAuth(c *Config, d *diagnostics) {
 					"remove native.issuers: the built-in preset already names the provider's issuers")
 			}
 			validateNativeAudiences(d, base, p.Native)
+			if name == "apple" {
+				validateApple(d, base, p)
+			}
 			if name == "github" && len(p.Native.Audiences) > 0 {
 				// GitHub's OAuth apps issue no OpenID Connect id token, so the
 				// preset has no issuer or keys and no token could ever verify.
@@ -299,6 +302,7 @@ func validateOAuth(c *Config, d *diagnostics) {
 			continue
 		}
 		validateNativeAudiences(d, base, p.Native)
+		refuseAppleOnlyKnobs(d, name, base, p)
 		if len(p.Native.Audiences) > 0 {
 			// A generic provider brings its own id-token terms, as it brings its
 			// own endpoints: with audiences and no keys or issuer, every token it
@@ -357,6 +361,45 @@ func validateOAuth(c *Config, d *diagnostics) {
 			d.errf("", fmt.Sprintf("oauth.provisioning.allowedEmailDomains[%d]", i),
 				fmt.Sprintf("%q is not a domain", dom),
 				"list bare domains such as example.com, without the @")
+		}
+	}
+}
+
+// validateApple checks what only the built-in "apple" provider has. Apple's
+// browser redirect answers with a form_post the core's GET callback cannot
+// serve, so the core's preset signs in through the native route only: an apple
+// block without native.audiences would configure nothing a person could use.
+// Its client is authenticated with a secret minted from the .p8 key, so a
+// static clientSecret is a mistake (probably the key pasted in the wrong
+// place) rather than something to ignore. teamId, keyId and privateKey are
+// RS-11's (rules.go), which names every missing one at once.
+func validateApple(d *diagnostics, base string, p OAuthProvider) {
+	if len(p.Native.Audiences) == 0 {
+		d.errf("", base+".native.audiences",
+			"apple signs in through POST /oauth/apple/native only (its browser redirect needs a form_post callback this build does not serve), and no client id is listed",
+			"list the app's bundle id, and the Services ID if the web uses Sign in with Apple JS, under native.audiences")
+	}
+	if p.ClientSecret.configured() {
+		d.errf("", base+".clientSecret",
+			"apple has no static client secret: the secret is minted per request from the .p8 key",
+			"remove clientSecret and put the .p8 key's PEM under privateKey, with teamId and keyId")
+	}
+	for field, value := range map[string]string{".teamId": p.TeamID, ".keyId": p.KeyID} {
+		if value != strings.TrimSpace(value) || strings.ContainsAny(value, " /") {
+			d.errf("", base+field, fmt.Sprintf("%q is not an Apple identifier", value),
+				"copy the 10-character identifier from the Apple Developer account, without spaces")
+		}
+	}
+}
+
+// refuseAppleOnlyKnobs refuses teamId, keyId and privateKey on a provider that
+// is not "apple": nothing reads them there, and a document that sets them has
+// most likely misnamed the provider.
+func refuseAppleOnlyKnobs(d *diagnostics, name, base string, p OAuthProvider) {
+	for field, set := range map[string]bool{".teamId": p.TeamID != "", ".keyId": p.KeyID != "", ".privateKey": p.PrivateKey.configured()} {
+		if set {
+			d.errf("", base+field, fmt.Sprintf("%q is not the apple provider, and only apple reads this", name),
+				"remove it, or name the provider apple")
 		}
 	}
 }
@@ -1218,7 +1261,7 @@ func isHTTPToken(s string) bool {
 }
 
 func isBuiltinOAuthProvider(name string) bool {
-	return name == "google" || name == "github"
+	return name == "google" || name == "github" || name == "apple"
 }
 
 // enum reports a value that is not one of the allowed spellings, listing them.

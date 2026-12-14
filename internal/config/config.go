@@ -496,6 +496,19 @@ type OAuthProvider struct {
 	// expressions, e.g. email: "$.mail ?? $.userPrincipalName".
 	ProfileMap map[string]string `json:"profileMap"`
 
+	// TeamID, KeyID and PrivateKey are Sign in with Apple's client
+	// credentials, read only on the built-in "apple" provider (and refused on
+	// any other): Apple authenticates a client with a short-lived ES256 JWT
+	// signed by the developer's .p8 key, not with a static clientSecret.
+	// TeamID is the 10-character Apple Developer Team ID, KeyID the id of the
+	// Sign in with Apple key, and PrivateKey the .p8 file's PEM — a secret
+	// reference like clientSecret, resolved through Secrets Manager → SSM →
+	// environment (AWESOME_AUTH_OAUTH_APPLE_PRIVATE_KEY). A product knob: the
+	// reference has no Apple strategy.
+	TeamID     string `json:"teamId"`
+	KeyID      string `json:"keyId"`
+	PrivateKey Secret `json:"privateKey"`
+
 	// Native turns on POST <prefix>/oauth/{name}/native for this provider: a
 	// native app exchanges the provider's OpenID Connect id token for a
 	// session (the core's OAuthProvider.NativeAudiences). Off unless audiences

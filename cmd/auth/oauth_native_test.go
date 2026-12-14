@@ -479,7 +479,10 @@ func TestGoogleNativeSignInTakesThePresetsTerms(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	providers := oauthProviders(cfg)
+	providers, err := oauthProviders(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(providers) != 1 {
 		t.Fatalf("providers = %v", providers)
 	}

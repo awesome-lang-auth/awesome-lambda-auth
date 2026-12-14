@@ -420,3 +420,60 @@ func assertSingleBinding(t *testing.T, store *Store, client *awsddb.Client, prov
 	}
 	return live
 }
+
+// TestLinkedAccountKeepsTheRevocationGrant: the provider refresh token a native
+// Sign in with Apple keeps for the revocation on account deletion
+// (auth.OAuthLinkedAccount.RevocationToken) round-trips through both reads,
+// survives a later Save that carries it, lives on the canonical item only, and
+// is absent from a link that has none.
+func TestLinkedAccountKeepsTheRevocationGrant(t *testing.T) {
+	t.Parallel()
+	store, client := newStore(t)
+	links := store.LinkedAccounts()
+	ctx := context.Background()
+
+	user := newUser(t, store, "acme")
+	link := sampleLink(user.ID, "apple", "001234."+randomHex(8))
+	link.RevocationToken = "apple-refresh-" + randomHex(8)
+	link.RevocationClientID = "com.example.capsule"
+	if err := links.Save(ctx, link); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := links.FindByProvider(ctx, link.Provider, link.ProviderID)
+	if err != nil {
+		t.Fatalf("FindByProvider: %v", err)
+	}
+	if got.RevocationToken != link.RevocationToken || got.RevocationClientID != link.RevocationClientID {
+		t.Fatalf("FindByProvider = %+v, want the kept grant", got)
+	}
+	listed, err := links.ListForUser(ctx, user.ID)
+	if err != nil || len(listed) != 1 || listed[0].RevocationToken != link.RevocationToken {
+		t.Fatalf("ListForUser = %+v (%v), want the kept grant — account deletion reads it from here", listed, err)
+	}
+	if !slicesContainsOnly(gsi1Projection, attrType, attrLinkID, attrCreatedAt) {
+		t.Fatalf("GSI1 projection = %v grew; the token must keep one physical copy", gsi1Projection)
+	}
+
+	plain := sampleLink(user.ID, "google", "sub-"+randomHex(8))
+	if err := links.Save(ctx, plain); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	raw := rawItem(t, client, store.table, oauthPK(plain.Provider, plain.ProviderID), skOAuth)
+	for _, attr := range []string{attrRevocationToken, attrRevocationClientID} {
+		if _, present := raw[attr]; present {
+			t.Errorf("a link without a grant carries %s", attr)
+		}
+	}
+}
+
+func slicesContainsOnly(got []string, want ...string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
+}

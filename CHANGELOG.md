@@ -8,6 +8,29 @@ under [Unreleased].
 
 ## [Unreleased]
 
+### Added — Sign in with Apple, and the grant revoked on account deletion (awesome-go-auth, pin after v0.22.0; off unless configured)
+
+- **`oauth.providers.apple`**: the core's `apple` preset, signing in through
+  `POST <prefix>/oauth/apple/native` with Apple's identity token. Configured
+  with `clientId`, `teamId`, `keyId`, the secret-tagged `privateKey` (the
+  `.p8` PEM, `AWESOME_AUTH_OAUTH_APPLE_PRIVATE_KEY`) and `native.audiences`;
+  `clientSecret` and endpoint overrides are refused, a key that does not parse
+  stops the cold start. Relay ("Hide My Email") addresses are verified account
+  addresses. `GET /oauth/apple` stays the 404 stub: Apple's browser answer is a
+  `form_post` this build does not serve. Core deviation
+  `sign-in-with-apple-and-revocation-on-deletion` (`docs/config-reference.md` §8.6).
+- The native route takes optional `authorizationCode`, `givenName` and
+  `familyName`. For `apple` the code is exchanged and Apple's refresh token is
+  kept on the DynamoDB link item (`revocationToken`, `revocationClientId`;
+  canonical item only); the name fields name an account the sign-in creates.
+- **`DELETE /account` revokes the kept Apple grant once and deletes the
+  account's links** (before, the links stayed behind and the provider account
+  then resolved to a deleted user). A failed revocation is logged at warning
+  level without the token; the deletion stands.
+- `authorizationCode` and `revocationToken` join the log redaction list.
+- `Options.OAuthEndpoints`, a test seam that repoints a built-in provider's
+  fixed endpoints at a fake; nothing a deployment configures reaches it.
+
 ### Added — native sign-in with a provider id token (awesome-go-auth, pin after v0.21.0; off unless configured)
 
 - **`POST <prefix>/oauth/{provider}/native`** exchanges a provider's OpenID
