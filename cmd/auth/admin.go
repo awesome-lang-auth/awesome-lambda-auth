@@ -477,6 +477,11 @@ func adminHTTPOptions(cfg *config.Config) auth.AdminOptions {
 		// only with no invitation sender, and internal/config refuses it beside
 		// one, so the two can never disagree about who delivers.
 		RevealInvitationToken: cfg.Admin.RevealInvitationToken,
+		// admin.deleteUserRevokesProviderGrants: DELETE <admin>/api/users/{id}
+		// reads the user's provider links before the DynamoDB store sweeps
+		// them, revokes each kept grant once (Sign in with Apple) and deletes
+		// the links. Failures reach the OnRevokeError log line (oauth.go).
+		DeleteUserRevokesProviderGrants: cfg.Admin.DeleteUserRevokesProviderGrants,
 	}
 	if prefix := cfg.Admin.CookiePrefix; prefix != "" {
 		out.CookiePrefix = &prefix

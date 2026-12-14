@@ -30,6 +30,19 @@ under [Unreleased].
   deletion stands. A code that could not be exchanged at sign-in is logged too
   (`oauth authorization code not exchanged…`), which is where a wrong
   `teamId`, `keyId` or `privateKey` first shows.
+- **`admin.deleteUserRevokesProviderGrants`** (off by default,
+  `AWESOME_AUTH_ADMIN_DELETE_USER_REVOKES_PROVIDER_GRANTS`): `DELETE
+  <admin>/api/users/{id}` reads the user's links before the DynamoDB store
+  sweeps them and revokes each kept grant once, as `DELETE /account` does, for
+  a realm whose erasure runs on the admin route through `admin.machineAccess`.
+  Off, the route is unchanged and a swept Apple link's token goes unrevoked, so
+  the loader warns when `oauth.providers.apple` sits beside `admin.enabled`
+  with it off (`docs/config-reference.md` §16.10).
+- A link item that could not be deleted after its user is logged at warning
+  level as `oauth link not deleted on account deletion` (core
+  `ErrLinkNotDeleted`); before, the failure was dropped.
+- `docs/spec/data-model.md` lists `revocationToken` and `revocationClientId`
+  on the linked-account item.
 - `authorizationCode` and `revocationToken` join the log redaction list.
 - `Options.OAuthEndpoints`, a test seam that repoints a built-in provider's
   fixed endpoints at a fake; nothing a deployment configures reaches it.

@@ -878,6 +878,20 @@ type Admin struct {
 	// otherwise), refused without invitations.enabled, and the loader warns
 	// whenever it is on.
 	RevealInvitationToken bool `json:"revealInvitationToken"`
+
+	// DeleteUserRevokesProviderGrants makes DELETE <admin>/api/users/{id}
+	// revoke the provider grants the user's links kept (Sign in with Apple's
+	// refresh token) and delete the links, as DELETE <prefix>/account does —
+	// the core's AdminOptions.DeleteUserRevokesProviderGrants. [new].
+	//
+	// For a realm whose erasure runs on the admin route, called by a back
+	// office through admin.machineAccess, because the users' own account
+	// deletion is closed at the edge: Apple requires the grant revoked when
+	// the account goes, whichever route deletes it. Off by default, which is
+	// the reference's route: the DynamoDB store sweeps the links with the
+	// user, so their refresh tokens go unrevoked. The loader warns when an
+	// apple provider is configured beside the console with this off.
+	DeleteUserRevokesProviderGrants bool `json:"deleteUserRevokesProviderGrants"`
 }
 
 // AdminMachineAccess covers admin.machineAccess.*. One credential kind today,

@@ -458,6 +458,15 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // The same deletion on DynamoDB Local: the refresh token is on the link item
 // the deletion reads.
 func TestDynamoDBAppleAccountDeletionRevokesTheGrantOnce(t *testing.T) {
+	f := newFakeAppleID(t)
+	app, store := newDynamoDBAppleApp(t, f)
+	driveAppleDeletion(t, app, f, store.LinkedAccounts())
+}
+
+// newDynamoDBAppleApp is newAppleApp on a fresh table in DynamoDB Local, and
+// the store over that table. It skips without DYNAMODB_ENDPOINT.
+func newDynamoDBAppleApp(t *testing.T, f *fakeAppleID, extra ...string) (*App, *ddbstore.Store) {
+	t.Helper()
 	endpoint, ok := localDynamoDBEndpoint()
 	if !ok {
 		t.Skip("DYNAMODB_ENDPOINT is not set; start DynamoDB Local and set it to run this end-to-end test")
@@ -475,18 +484,138 @@ func TestDynamoDBAppleAccountDeletionRevokesTheGrantOnce(t *testing.T) {
 	if err := ddbstore.CreateTable(ctx, client, table); err != nil {
 		t.Skipf("cannot create %s at %s: %v", table, endpoint, err)
 	}
-	f := newFakeAppleID(t)
-	app := newAppleApp(t, f, nil, nil,
+	app := newAppleApp(t, f, nil, nil, append([]string{
 		"AWESOME_AUTH_STORES_DRIVER", config.StoreDriverDynamoDB,
 		"AWESOME_AUTH_STORES_CONNECTION_TABLE_NAME", table,
 		"AWESOME_AUTH_STORES_CONNECTION_REGION", "us-east-1",
 		"AWESOME_AUTH_STORES_CONNECTION_ENDPOINT", endpoint,
-	)
+	}, extra...)...)
 	store, err := ddbstore.New(client, ddbstore.Options{TableName: table})
 	if err != nil {
 		t.Fatal(err)
 	}
-	driveAppleDeletion(t, app, f, store.LinkedAccounts())
+	return app, store
+}
+
+// ── the admin deletion (erasure through admin.machineAccess) ────────────────
+
+// appleAdminEnv turns the console on, entered by the identity service on its
+// IAM role (admin.machineAccess), with admin.deleteUserRevokesProviderGrants
+// as given.
+func appleAdminEnv(revoke bool) []string {
+	return []string{
+		"AWESOME_AUTH_ADMIN_ENABLED", "true",
+		"AWESOME_AUTH_ADMIN_ACCESS_POLICY", config.AdminAccessPolicyIsAdmin,
+		"AWESOME_AUTH_ADMIN_MACHINE_ACCESS_IAM_PRINCIPALS", testMachineRole,
+		"AWESOME_AUTH_ADMIN_DELETE_USER_REVOKES_PROVIDER_GRANTS", fmt.Sprint(revoke),
+		"AWESOME_AUTH_RATE_LIMIT_ENABLED", "false",
+	}
+}
+
+// driveAppleAdminDeletion signs in with a code, has the identity service
+// delete the user through DELETE /admin/api/users/{id}, and checks the revoke
+// endpoint saw exactly one well-formed request when revoke is set and none
+// otherwise; a retry of the same call revokes nothing more. linkGone is what
+// the store does to the link either way.
+func driveAppleAdminDeletion(t *testing.T, app *App, f *fakeAppleID, links auth.LinkedAccountStore, revoke, linkGone bool) {
+	t.Helper()
+	sub := "001234.admin." + randomSuffix(t)
+	code := f.issueCode(sub, appleBundleID)
+	status, body := appleSignIn(t, app, map[string]any{"idToken": f.idToken(sub, nil), "authorizationCode": code})
+	if status != http.StatusOK {
+		t.Fatalf("sign-in = %d %v", status, body)
+	}
+	if link, err := links.FindByProvider(context.Background(), "apple", sub); err != nil || link.RevocationToken != "apple-refresh-"+code {
+		t.Fatalf("link = %+v (%v), want the refresh token kept", link, err)
+	}
+	access, _ := body["accessToken"].(string)
+	me := decodeBody(t, invoke(t, app, http.MethodGet, "/auth/me", bearer(access), nil, ""))
+	userID, _ := me["id"].(string)
+	if userID == "" {
+		t.Fatalf("/me = %v, want the user's id", me)
+	}
+
+	before := len(f.revokeRequests())
+	path := "/admin/api/users/" + userID
+	if del := invokeIAM(t, app, http.MethodDelete, path, jsonHeaders(), testMachineCaller, ""); del.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE %s as the identity service = %d (body %s)", path, del.StatusCode, del.Body)
+	}
+	got := f.revokeRequests()[before:]
+	if !revoke {
+		if len(got) != 0 {
+			t.Fatalf("revoke endpoint called %d times without admin.deleteUserRevokesProviderGrants, want 0", len(got))
+		}
+	} else {
+		if len(got) != 1 {
+			t.Fatalf("revoke endpoint called %d times for one deletion, want exactly once", len(got))
+		}
+		if got[0].Get("token") != "apple-refresh-"+code || got[0].Get("client_id") != appleBundleID || got[0].Get("token_type_hint") != "refresh_token" {
+			t.Fatalf("revoke form = %v", got[0])
+		}
+		if err := f.clientAuthenticated(got[0]); err != nil {
+			t.Fatalf("Apple would refuse the revocation's client secret: %v", err)
+		}
+	}
+	_, err := links.FindByProvider(context.Background(), "apple", sub)
+	if linkGone && err == nil {
+		t.Fatal("the link survived the deletion")
+	}
+	if !linkGone && err != nil {
+		t.Fatalf("the link went: %v", err)
+	}
+	if me := invoke(t, app, http.MethodGet, "/auth/me", bearer(access), nil, ""); me.StatusCode == http.StatusOK {
+		t.Fatal("the deleted account still answers /me")
+	}
+
+	// The erasure saga retries its call: the user is gone and nothing is
+	// revoked a second time.
+	if del := invokeIAM(t, app, http.MethodDelete, path, jsonHeaders(), testMachineCaller, ""); del.StatusCode == http.StatusOK {
+		t.Logf("the retry answered 200")
+	}
+	if n := len(f.revokeRequests()[before:]); n != len(got) {
+		t.Fatalf("revoke endpoint called %d times after the retry, want still %d", n, len(got))
+	}
+}
+
+func TestAppleAdminDeletionRevokesTheGrantOnce(t *testing.T) {
+	t.Parallel()
+	f := newFakeAppleID(t)
+	stores := newOAuthStores()
+	app := newAppleApp(t, f, stores.factory(), nil, appleAdminEnv(true)...)
+	driveAppleAdminDeletion(t, app, f, stores.users.LinkedAccounts(), true, true)
+}
+
+// Without the knob the admin route is the reference's: the memory store
+// deletes one row and leaves the link, and nothing is revoked.
+func TestAppleAdminDeletionWithoutTheKnobRevokesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFakeAppleID(t)
+	stores := newOAuthStores()
+	var logs bytes.Buffer
+	var mu sync.Mutex
+	app := newAppleApp(t, f, stores.factory(), newLogger(&lockedWriter{w: &logs, mu: &mu}, slog.LevelWarn), appleAdminEnv(false)...)
+	driveAppleAdminDeletion(t, app, f, stores.users.LinkedAccounts(), false, false)
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(logs.String(), "admin.deleteUserRevokesProviderGrants") {
+		t.Errorf("an apple realm with the console and the knob off started without the warning: %s", logs.String())
+	}
+}
+
+// On DynamoDB the user's links are swept with the user whatever the knob
+// says (DeleteUser, data-model #6): without it the refresh token goes with
+// them unrevoked, which is why the knob reads them first.
+func TestDynamoDBAppleAdminDeletion(t *testing.T) {
+	t.Run("with admin.deleteUserRevokesProviderGrants: revoked once", func(t *testing.T) {
+		f := newFakeAppleID(t)
+		app, store := newDynamoDBAppleApp(t, f, appleAdminEnv(true)...)
+		driveAppleAdminDeletion(t, app, f, store.LinkedAccounts(), true, true)
+	})
+	t.Run("without it: the link is swept and nothing is revoked", func(t *testing.T) {
+		f := newFakeAppleID(t)
+		app, store := newDynamoDBAppleApp(t, f, appleAdminEnv(false)...)
+		driveAppleAdminDeletion(t, app, f, store.LinkedAccounts(), false, true)
+	})
 }
 
 // ── configuration ────────────────────────────────────────────────────────────

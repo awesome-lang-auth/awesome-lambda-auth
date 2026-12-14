@@ -1356,7 +1356,9 @@ deletion and is logged at warning level as `oauth grant not revoked on account
 deletion`, with the user id, the provider account and no token; so is an Apple
 link that never kept a token (the account only ever signed in without a code),
 whose grant stays alive at Apple until the person removes the app in their
-Apple ID settings.
+Apple ID settings. A realm that deletes accounts through the console or a back
+office instead turns on `admin.deleteUserRevokesProviderGrants` (§16.10) to
+have `DELETE <admin>/api/users/{id}` revoke the same way.
 
 ## 9. `idProvider.*`, knob by knob
 
@@ -2901,6 +2903,42 @@ the console and the machine principal is its only caller; it can flag a person
 later through promote. The cold start names the principals, what they are
 admitted to, and whether the front-door header is required (`admin machine
 access`).
+
+### 16.10 `admin.deleteUserRevokesProviderGrants` — erasure on the admin route
+
+| Path | Type | Default | Env var |
+|---|---|---|---|
+| `admin.deleteUserRevokesProviderGrants` | boolean | `false` | `AWESOME_AUTH_ADMIN_DELETE_USER_REVOKES_PROVIDER_GRANTS` |
+
+The core's `AdminOptions.DeleteUserRevokesProviderGrants` (core deviation
+`sign-in-with-apple-and-revocation-on-deletion`). With it, `DELETE
+<admin>/api/users/{id}` reads the user's provider links before the user is
+deleted and then deals with them as `DELETE <apiPrefix>/account` does (§8.6):
+each grant a link kept — Sign in with Apple's refresh token — is revoked at the
+provider once, and every link is deleted. A failed revocation, an Apple link
+that never kept a token, or a link that could not be deleted is logged at
+warning level (`oauth grant not revoked on account deletion`, `oauth link not
+deleted on account deletion`) and the deletion stands. Nothing else of the
+account deletion comes with it.
+
+It is for a realm whose erasure runs on the admin route — a back office on
+`admin.machineAccess` (§16.9) deleting the auth user at the end of its own
+erasure, with the users' own `DELETE <apiPrefix>/account` closed at the edge.
+Apple requires the grant revoked when the account goes, whichever route deletes
+it (App Store Review Guideline 5.1.1(v)).
+
+Off, the route is the reference's. On DynamoDB the user's links are swept with
+the user all the same (data model #6), so a link's refresh token is deleted
+**unrevoked** and the grant stays alive at Apple until the person removes the
+app in their Apple ID settings. The loader therefore warns when
+`oauth.providers.apple` is configured beside `admin.enabled` with this off;
+leave it off only if every deletion goes through `DELETE <apiPrefix>/account`.
+
+A deletion that fails part-way is answered `500` and revokes nothing, since the
+account may still be there. On DynamoDB the link sweep runs before the profile
+is deleted, so a delete that failed after the sweep and is retried finds no
+link left to revoke; that grant is not reported, and the person removes it in
+their Apple ID settings.
 
 ## 17. `tools.*`, knob by knob
 

@@ -722,6 +722,19 @@ func collectRealmWarnings(cfg *Config) {
 			"deliver the token only to the invited mailbox, keep it out of logs, and prefer email.mailer or email.deliveryWebhook, which keep the token off the admin API entirely")
 	}
 
+	// An apple provider beside the admin console, whose user deletion does not
+	// revoke. Nothing is refused: a realm whose people delete their own
+	// accounts (DELETE <prefix>/account) revokes there. But a realm that
+	// erases through the console, or through a back office on
+	// admin.machineAccess, deletes Apple users with their grant still alive at
+	// Apple, and the DynamoDB store sweeps the refresh token with the user.
+	if _, apple := cfg.OAuth.Providers["apple"]; apple && cfg.Admin.Enabled && !cfg.Admin.DeleteUserRevokesProviderGrants {
+		cfg.warn("admin.deleteUserRevokesProviderGrants",
+			"oauth.providers.apple is configured and DELETE <admin>/api/users/{id} does not revoke: a user deleted there keeps their Sign in with Apple grant alive at Apple, "+
+				"and the refresh token that could revoke it is deleted with the user",
+			"set admin.deleteUserRevokesProviderGrants: true if accounts are deleted through the console or a back office; leave it off only if every deletion goes through DELETE <prefix>/account")
+	}
+
 	// Invitations under twoFactor.required without forced enrolment. Nothing
 	// is refused: an operator can still enrol each invitee out of band once it
 	// has accepted, which is the posture the realm without enrolOnLogin

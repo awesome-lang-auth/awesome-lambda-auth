@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -198,6 +199,20 @@ func oauthOptions(cfg *config.Config, users auth.UserStore, deliver *delivery, e
 	// (Sign in with Apple's refresh token). The deletion stands when a
 	// revocation fails; this is where that is said, without the token.
 	wiring.OnRevokeError = func(_ context.Context, f auth.OAuthRevokeFailure) {
+		if errors.Is(f.Err, auth.ErrLinkNotDeleted) {
+			// The grant itself has been dealt with (and reported on its own
+			// if it failed); what is left is the link item, with any refresh
+			// token it kept, after its user is gone.
+			log.Warn("oauth link not deleted on account deletion",
+				slog.String("userId", f.UserID),
+				slog.String("provider", f.Provider),
+				slog.String("providerAccountId", f.ProviderAccountID),
+				slog.String("error", f.Err.Error()),
+				slog.String("remedy", "the account is deleted but its provider link item is still in the table, with any refresh token it kept, "+
+					"and a sign-in with that provider account resolves to the deleted user: delete the link item (pk OAUTH#<provider>#<providerAccountId>) "+
+					"and its link-id pointer once the table answers"))
+			return
+		}
 		log.Warn("oauth grant not revoked on account deletion",
 			slog.String("userId", f.UserID),
 			slog.String("provider", f.Provider),
