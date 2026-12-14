@@ -25,8 +25,11 @@ under [Unreleased].
   canonical item only); the name fields name an account the sign-in creates.
 - **`DELETE /account` revokes the kept Apple grant once and deletes the
   account's links** (before, the links stayed behind and the provider account
-  then resolved to a deleted user). A failed revocation is logged at warning
-  level without the token; the deletion stands.
+  then resolved to a deleted user). A failed revocation, or an Apple link that
+  never kept a token, is logged at warning level without the token; the
+  deletion stands. A code that could not be exchanged at sign-in is logged too
+  (`oauth authorization code not exchanged…`), which is where a wrong
+  `teamId`, `keyId` or `privateKey` first shows.
 - `authorizationCode` and `revocationToken` join the log redaction list.
 - `Options.OAuthEndpoints`, a test seam that repoints a built-in provider's
   fixed endpoints at a fake; nothing a deployment configures reaches it.

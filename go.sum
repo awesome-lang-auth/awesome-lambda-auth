@@ -74,6 +74,8 @@ github.com/nik2208/awesome-go-auth v0.22.0 h1:WlJs+tR8bvwjtDOhSNmHfcMHfS/h9n0gve
 github.com/nik2208/awesome-go-auth v0.22.0/go.mod h1:33cV8r5NLMTr2BT+dhGF87tpUBvaQ5BMvdHJGQ+PJ8c=
 github.com/nik2208/awesome-go-auth v0.22.1-0.20261214105334-31cbf37fddbd h1:dKMmJLW8iIo3ciNEIlGUAdq5rQQPEIp/SEtIb3UABIk=
 github.com/nik2208/awesome-go-auth v0.22.1-0.20261214105334-31cbf37fddbd/go.mod h1:33cV8r5NLMTr2BT+dhGF87tpUBvaQ5BMvdHJGQ+PJ8c=
+github.com/nik2208/awesome-go-auth v0.22.1-0.20261214110926-81802c530ecf h1:OUhLl+6Git19lYqGkncl/tKxm2gM9GWfRfyl4koxfeY=
+github.com/nik2208/awesome-go-auth v0.22.1-0.20261214110926-81802c530ecf/go.mod h1:33cV8r5NLMTr2BT+dhGF87tpUBvaQ5BMvdHJGQ+PJ8c=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/stretchr/testify v1.7.2 h1:4jaiDzPyXQvSd7D0EjG45355tLlV3VOECpq10pLC+8s=

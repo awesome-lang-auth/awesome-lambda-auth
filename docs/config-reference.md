@@ -1348,10 +1348,15 @@ canonical item only, never in the index and never in `GET /linked-accounts`).
 `DELETE <apiPrefix>/account` then revokes it at Apple once
 (`token_type_hint=refresh_token`) and deletes the account's links, as App Store
 Review Guideline 5.1.1(v) asks. A failed exchange does not fail the sign-in (the
-next sign-in with a code stores the token); a failed revocation does not undo
-the deletion and is logged at warning level as `oauth grant not revoked on
-account deletion`, with the user id, the provider account and no token. An
-account that signed in without ever sending a code has nothing to revoke.
+next sign-in with a code stores the token) and is logged at warning level as
+`oauth authorization code not exchanged; no grant kept for revocation` — a
+wrong `teamId`, `keyId` or `privateKey` shows there first, since the id-token
+sign-in itself needs no client secret. A failed revocation does not undo the
+deletion and is logged at warning level as `oauth grant not revoked on account
+deletion`, with the user id, the provider account and no token; so is an Apple
+link that never kept a token (the account only ever signed in without a code),
+whose grant stays alive at Apple until the person removes the app in their
+Apple ID settings.
 
 ## 9. `idProvider.*`, knob by knob
 

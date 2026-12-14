@@ -419,6 +419,31 @@ func TestAppleRevocationFailureIsLoggedAndTheDeletionStands(t *testing.T) {
 	}
 }
 
+// A key Apple does not know (the wrong .p8 for keyId) never shows on the
+// id-token sign-in, which needs no client secret. The code exchange is where it
+// shows: the sign-in succeeds, and the refusal is logged, without the code.
+func TestAppleCodeExchangeFailureIsLogged(t *testing.T) {
+	t.Parallel()
+	f := newFakeAppleID(t)
+	var logs bytes.Buffer
+	var mu sync.Mutex
+	app := newAppleApp(t, f, newOAuthStores().factory(), newLogger(&lockedWriter{w: &logs, mu: &mu}, slog.LevelWarn))
+	sub := "001234.badcode." + randomSuffix(t)
+	status, body := appleSignIn(t, app, map[string]any{"idToken": f.idToken(sub, nil), "authorizationCode": "code-apple-never-issued"})
+	if status != http.StatusOK {
+		t.Fatalf("sign-in = %d %v, want 200: the id token proved the identity", status, body)
+	}
+	mu.Lock()
+	out := logs.String()
+	mu.Unlock()
+	if !strings.Contains(out, "oauth authorization code not exchanged") || !strings.Contains(out, sub) {
+		t.Fatalf("no warning naming the sign-in:\n%s", out)
+	}
+	if strings.Contains(out, "code-apple-never-issued") {
+		t.Fatalf("the log carries the code:\n%s", out)
+	}
+}
+
 type lockedWriter struct {
 	w  *bytes.Buffer
 	mu *sync.Mutex

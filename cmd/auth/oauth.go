@@ -203,7 +203,22 @@ func oauthOptions(cfg *config.Config, users auth.UserStore, deliver *delivery, e
 			slog.String("provider", f.Provider),
 			slog.String("providerAccountId", f.ProviderAccountID),
 			slog.String("error", f.Err.Error()),
-			slog.String("remedy", "revoke the grant by hand or ask the person to remove the app in their provider account settings; the account itself is deleted"))
+			slog.String("remedy", "the account and its links are deleted and the token went with them, so the grant cannot be revoked from here: "+
+				"the person can remove the app in their Apple ID settings (Sign in with Apple); if this repeats, check the provider's "+
+				"status and oauth.providers.apple teamId, keyId and privateKey"))
+	}
+	// A native sign-in whose authorizationCode could not be exchanged: the
+	// sign-in succeeded, but no refresh token is kept, so deleting the account
+	// will have nothing to revoke. A wrong teamId, keyId or privateKey shows
+	// here first and nowhere else.
+	wiring.OnCodeExchangeError = func(_ context.Context, f auth.OAuthCodeExchangeFailure) {
+		log.Warn("oauth authorization code not exchanged; no grant kept for revocation",
+			slog.String("userId", f.UserID),
+			slog.String("provider", f.Provider),
+			slog.String("providerAccountId", f.ProviderAccountID),
+			slog.String("error", f.Err.Error()),
+			slog.String("remedy", "check oauth.providers.apple teamId, keyId and privateKey against the Apple Developer account; "+
+				"the next sign-in that carries a code stores the token"))
 	}
 	if len(providers) > 0 {
 		svc, err := auth.NewOAuthServiceWithConfig(providers...)
