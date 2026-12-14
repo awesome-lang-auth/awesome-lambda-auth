@@ -8,7 +8,7 @@ under [Unreleased].
 
 ## [Unreleased]
 
-### Added — Sign in with Apple, and the grant revoked on account deletion (awesome-go-auth, pin after v0.22.0; off unless configured)
+### Added — Sign in with Apple, and the grant revoked on account deletion (awesome-go-auth, v0.23.0; off unless configured)
 
 - **`oauth.providers.apple`**: the core's `apple` preset, signing in through
   `POST <prefix>/oauth/apple/native` with Apple's identity token. Configured
