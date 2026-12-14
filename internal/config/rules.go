@@ -895,6 +895,20 @@ func checkRS11OAuthProviders(c *Config, d *diagnostics) {
 			"enable stores.enable.pendingLinks (AWESOME_AUTH_STORES_ENABLE_PENDING_LINKS=true), or choose oauth.provisioning.onEmailMatch: link or reject")
 	}
 
+	// The native route records every id token it accepts in the pending-links
+	// store, so that a token is exchanged once; without the store the core
+	// answers it 501, which is the half-flow this rule exists to refuse.
+	if !c.Stores.Enable.PendingLinks {
+		for _, name := range names {
+			if len(c.OAuth.Providers[name].Native.Audiences) == 0 {
+				continue
+			}
+			d.errf(RuleOAuthIncomplete, "oauth.providers."+name+".native.audiences",
+				fmt.Sprintf("the %q provider accepts native sign-in and the pending-links store is disabled -- the store is where an accepted id token is recorded so it is exchanged once, and POST /oauth/%s/native answers 501 NOT_IMPLEMENTED without it", name, name),
+				"enable stores.enable.pendingLinks (AWESOME_AUTH_STORES_ENABLE_PENDING_LINKS=true), or remove native.audiences")
+		}
+	}
+
 	allowlistEmpty := len(c.RedirectOrigins()) == 0
 	for _, name := range names {
 		p := c.OAuth.Providers[name]

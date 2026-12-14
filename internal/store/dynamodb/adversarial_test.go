@@ -1353,6 +1353,7 @@ func TestAdvTheKnownNamespacesStillMatchTheCore(t *testing.T) {
 		{"oauth-state:" + randomHex(16), true, true},
 		{"link-token:" + hashOf("tok"), true, true},
 		{"pending-link:someone@example.test|google", false, true},
+		{"oauth-native-id-token:" + hashOf("id-token"), false, true},
 		{"device-code:" + randomHex(8), false, false},
 		{"no-colon-at-all", false, false},
 	} {
