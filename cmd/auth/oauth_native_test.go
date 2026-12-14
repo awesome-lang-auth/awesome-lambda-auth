@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -285,7 +287,9 @@ func TestNativeSignInSpendsATokenOnce(t *testing.T) {
 
 // driveNativeReplay presents one token three times: the first signs in, the
 // second and the third are replays. The third is what catches a store that
-// consumes the record when it is read.
+// consumes the record when it is read. Then the same token with its signature
+// re-spelled, two ways that decode to the same bytes and verify: the record is
+// keyed on the signing input, so these are replays too.
 func driveNativeReplay(t *testing.T, app *App, i *fakeNativeIssuer) {
 	t.Helper()
 	token := i.sign(t, i.claims())
@@ -297,11 +301,49 @@ func driveNativeReplay(t *testing.T, app *App, i *fakeNativeIssuer) {
 			t.Fatalf("presentation %d = %d %v, want 401 OAUTH_ID_TOKEN_REPLAYED", n, status, body)
 		}
 	}
+	for name, variant := range respelledSignatures(t, token) {
+		if status, body := nativeSignIn(t, app, variant, nativeTestNonce); status != http.StatusUnauthorized || body["code"] != auth.CodeOAuthIDTokenReplayed {
+			t.Fatalf("%s = %d %v, want 401 OAUTH_ID_TOKEN_REPLAYED", name, status, body)
+		}
+	}
+}
+
+// respelledSignatures returns the token with its signature segment spelled
+// differently but decoding to the same bytes: the unused low bit of the last
+// base64url character flipped (an RSA-2048 signature leaves four), and a line
+// feed in the middle. It checks both really are the same signature, so the
+// replay cases cannot pass by testing nothing.
+func respelledSignatures(t *testing.T, token string) map[string]string {
+	t.Helper()
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	dot := strings.LastIndexByte(token, '.')
+	sig := token[dot+1:]
+	idx := strings.IndexByte(alphabet, sig[len(sig)-1])
+	if idx < 0 {
+		t.Fatalf("signature does not end in a base64url character: %q", sig)
+	}
+	out := map[string]string{
+		"low bit of the last signature character flipped": token[:len(token)-1] + string(alphabet[idx^1]),
+		"line feed inside the signature":                  token[:dot+1] + sig[:len(sig)/2] + "\n" + sig[len(sig)/2:],
+	}
+	want, err := base64.RawURLEncoding.DecodeString(sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, variant := range out {
+		got, err := base64.RawURLEncoding.DecodeString(variant[dot+1:])
+		if variant == token || err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%s: not a re-spelling of the same signature (%v)", name, err)
+		}
+	}
+	return out
 }
 
 // TestDynamoDBNativeSignInSpendsATokenOnce runs the replay case on the
 // DynamoDB driver. The spent-token record lives in the pending-links store,
-// whose single-use namespaces are consumed on read; this one must not be.
+// whose single-use namespaces are consumed on read; this one must not be. It
+// also catches a store that reports a missing record with anything but the
+// core's ErrPendingLinkNotFound: the first presentation would answer 500.
 func TestDynamoDBNativeSignInSpendsATokenOnce(t *testing.T) {
 	endpoint, ok := localDynamoDBEndpoint()
 	if !ok {

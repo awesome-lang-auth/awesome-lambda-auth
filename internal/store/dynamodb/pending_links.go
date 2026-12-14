@@ -2,7 +2,6 @@ package dynamodb
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -42,9 +41,15 @@ func (s *Store) PendingLinks() auth.PendingLinkStore { return &PendingLinks{stor
 // error code is not a trade this store makes: §4.5 requires every read of a
 // TTL-bearing item to treat a late item as absent, because TTL deletion is
 // best-effort and can lag by roughly 48 hours.
+//
+// They are the core's own sentinels, not look-alikes: the core's native sign-in
+// reads its spent-token record through this store and takes only
+// auth.ErrPendingLinkNotFound and auth.ErrPendingLinkExpired as "not spent". Any
+// other error fails that sign-in closed, so a distinct value here would answer
+// every native sign-in 500.
 var (
-	ErrPendingLinkNotFound = errors.New("auth: pending link not found")
-	ErrPendingLinkExpired  = errors.New("auth: pending link expired")
+	ErrPendingLinkNotFound = auth.ErrPendingLinkNotFound
+	ErrPendingLinkExpired  = auth.ErrPendingLinkExpired
 )
 
 // pendingLinkItem encodes one stash entry.

@@ -29,8 +29,16 @@ under [Unreleased].
   RS-11 refuses `native.audiences` without `stores.enable.pendingLinks`, where
   the spent-token record lives (`docs/config-reference.md` §8.5).
 - **DynamoDB pending-links:** the core's `oauth-native-id-token:` namespace is
-  classified re-readable, so the spent-token record is not consumed by the read
-  that refuses a replay.
+  classified re-readable. An unclassified namespace is already read without
+  being consumed, so this changes no answer: it silences the per-sign-in
+  unknown-namespace warning and pins the re-readable behaviour against a later
+  reclassification. `ErrPendingLinkNotFound` and `ErrPendingLinkExpired` are
+  now the core's own sentinels (same messages): the native route takes only
+  those as "not spent" and answers any other read error `500`.
+- The spent-token record is keyed on the token's signing input
+  (`header.payload`), so the same token with its signature re-spelled (the
+  unused low bits of the last base64url character, a CR or LF inside it) is a
+  replay, not a fresh token.
 
 ### Changed — changing a second factor asks for a recent one (awesome-go-auth v0.21.0, acts on upgrade)
 

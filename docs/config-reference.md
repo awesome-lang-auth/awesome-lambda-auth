@@ -1255,8 +1255,10 @@ conflict is `409 {"code":"OAUTH_ACCOUNT_CONFLICT","provider","email"}`, after
 which the app goes on with `POST /link-request` and `/link-verify` exactly as
 the conflict page does; the token is spent by then, so after `/link-verify` the
 app asks the provider for a fresh one and posts it again. The single-use check
-is a read then a write on the pending-links store, so two presentations of one
-token racing each other can both pass; both still need the raw nonce. The answer is `POST /login`'s: the session (tokens in
+is keyed on the token's signing input, so a re-spelled signature is the same
+token; a read of the record that fails is `500`, not a pass. It is a read then
+a write on the pending-links store, so two presentations of one token racing
+each other can both pass; both still need the raw nonce. The answer is `POST /login`'s: the session (tokens in
 the body under `X-Auth-Strategy: bearer`, cookies otherwise) or the
 second-factor challenge (§8.4).
 

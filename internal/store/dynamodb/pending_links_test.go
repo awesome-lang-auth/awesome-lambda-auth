@@ -123,6 +123,18 @@ func TestPendingLinkConflictStashIsNotConsumed(t *testing.T) {
 	}
 }
 
+// TestPendingLinkErrorsAreTheCoresSentinels: the core's native route tells
+// "not spent" from "could not read" by these two values alone.
+func TestPendingLinkErrorsAreTheCoresSentinels(t *testing.T) {
+	t.Parallel()
+	if !errors.Is(ErrPendingLinkNotFound, auth.ErrPendingLinkNotFound) {
+		t.Error("ErrPendingLinkNotFound is not the core's: every native sign-in would answer 500")
+	}
+	if !errors.Is(ErrPendingLinkExpired, auth.ErrPendingLinkExpired) {
+		t.Error("ErrPendingLinkExpired is not the core's: a native sign-in after an expired record would answer 500")
+	}
+}
+
 // TestPendingLinkNativeSpentTokenRecordIsNotConsumed: the native route reads
 // the record to refuse a second presentation of an id token. Consuming it on
 // that read would let the third presentation through, so it must be re-readable
