@@ -8,6 +8,30 @@ under [Unreleased].
 
 ## [Unreleased]
 
+### Added — native sign-in with a provider id token (awesome-go-auth, pin after v0.21.0; off unless configured)
+
+- **`POST <prefix>/oauth/{provider}/native`** exchanges a provider's OpenID
+  Connect id token, obtained by a native app with the provider's own SDK
+  (Google Sign-In on Android, iOS or the web), for this deployment's session:
+  `{"idToken","nonce"}` in, `POST /login`'s answer out (the bearer pair under
+  `X-Auth-Strategy: bearer`, cookies otherwise, or the second-factor
+  challenge). The token is checked against the provider's JWKS (RS256, known
+  `kid`), its issuer, the configured audiences, its expiry and the SHA-256 of
+  the raw nonce, and is spent once. The account is resolved by
+  `oauth.provisioning` as on the callback; the account conflict answers
+  `409 OAUTH_ACCOUNT_CONFLICT` with `provider` and `email`, and the app goes on
+  with `/link-request` and `/link-verify`. Core deviation
+  `oauth-native-id-token-sign-in`.
+- **`oauth.providers.<name>.native.audiences`** turns it on per provider (the
+  client ids the app's tokens are issued to). On `google` nothing else is set:
+  issuers and keys come from the core's preset, and `native.issuers` /
+  `native.jwksUrl` are refused there. A generic provider must bring both.
+  RS-11 refuses `native.audiences` without `stores.enable.pendingLinks`, where
+  the spent-token record lives (`docs/config-reference.md` §8.5).
+- **DynamoDB pending-links:** the core's `oauth-native-id-token:` namespace is
+  classified re-readable, so the spent-token record is not consumed by the read
+  that refuses a replay.
+
 ### Changed — changing a second factor asks for a recent one (awesome-go-auth v0.21.0, acts on upgrade)
 
 - **The core pin moves to `v0.21.0`, and the gate it adds is on.** On an

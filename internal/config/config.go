@@ -495,6 +495,26 @@ type OAuthProvider struct {
 	// ProfileMap replaces the mapProfile callback with fallback-chain
 	// expressions, e.g. email: "$.mail ?? $.userPrincipalName".
 	ProfileMap map[string]string `json:"profileMap"`
+
+	// Native turns on POST <prefix>/oauth/{name}/native for this provider: a
+	// native app exchanges the provider's OpenID Connect id token for a
+	// session (the core's OAuthProvider.NativeAudiences). Off unless audiences
+	// is non-empty. A product knob: the reference has no native route.
+	Native OAuthNative `json:"native"`
+}
+
+// OAuthNative covers oauth.providers.<name>.native.*.
+type OAuthNative struct {
+	// Audiences are the client ids an id token's aud may name: the app's
+	// Android, iOS and web client ids, which need not be clientId. Empty
+	// leaves the native route answering "not configured" for this provider.
+	Audiences []string `json:"audiences"`
+	// Issuers and JWKSURL are where a generic provider's id tokens come from
+	// and where its signing keys are published. A built-in provider has them
+	// fixed by the core's preset (Google's issuers and keys) and refuses
+	// either here, as it refuses an endpoint override.
+	Issuers []string `json:"issuers"`
+	JWKSURL string   `json:"jwksUrl"`
 }
 
 // OAuthProvisioning covers oauth.provisioning.*.

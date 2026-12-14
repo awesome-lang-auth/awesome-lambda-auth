@@ -1024,6 +1024,9 @@ routes, and is gated the same way.
 | `oauth.providers.<name>.scope` | string (space-separated) | the preset's, for a built-in provider | — (file-only) |
 | `oauth.providers.<name>.additionalAuthParams` | map | none; layered over the preset's | — (file-only) |
 | `oauth.providers.<name>.profileMap` | map | none; the default mapping | — (file-only) |
+| `oauth.providers.<name>.native.audiences` | string[] | none — native sign-in off | — (file-only) |
+| `oauth.providers.<name>.native.issuers` | string[] | the preset's, for a built-in provider (refused there); required for a generic one with audiences | — (file-only) |
+| `oauth.providers.<name>.native.jwksUrl` | string (https, or http on loopback) | as above | — (file-only) |
 | `oauth.providers.<name>.projectId` | string | none | `AWESOME_AUTH_OAUTH_<NAME>_PROJECT_ID` (google, github) |
 | `oauth.provisioning.autoCreate` | boolean | `true` | `AWESOME_AUTH_OAUTH_PROVISIONING_AUTO_CREATE` |
 | `oauth.provisioning.onEmailMatch` | `conflict`\|`reject`\|`link` | `conflict` | `AWESOME_AUTH_OAUTH_PROVISIONING_ON_EMAIL_MATCH` |
@@ -1226,6 +1229,63 @@ in without the factor; that was the product deviation
 `oauth-callback-skips-the-second-factor`, now retired
 ([`docs/deviations.md`](deviations.md) §1.1). Under `twoFactor.required`, RS-20
 still refuses `oauth.providers` (§7.1).
+
+### 8.5 Native sign-in with a provider id token
+
+A native app (Android, iOS, or a web app using the provider's own SDK, such as
+Google Sign-In) does not go through the browser redirect: it gets the
+provider's OpenID Connect **id token** itself and exchanges it here.
+
+```
+POST <apiPrefix>/oauth/<name>/native
+{"idToken": "<the provider's id token>", "nonce": "<the raw nonce>"}
+```
+
+The app generates a random raw nonce (16 to 512 characters), gives the provider
+only its SHA-256 in lowercase hex when it asks for the token, and sends the raw
+value here; a token copied without its raw nonce cannot be exchanged. The token
+must be RS256 under a key the provider's JWKS publishes, carry one of the
+issuers, name one of `native.audiences` in `aud` (and such an `azp` when `aud`
+lists several), have a future `exp`, and is spent once. Refusals: `401
+OAUTH_ID_TOKEN_INVALID` (signature, unknown key, issuer, audience, expiry),
+`401 OAUTH_NONCE_MISMATCH`, `401 OAUTH_ID_TOKEN_REPLAYED`, `503
+OAUTH_PROVIDER_UNAVAILABLE` when the provider's keys cannot be read. The
+account is resolved by the §8.2 policy, as on the callback; the account
+conflict is `409 {"code":"OAUTH_ACCOUNT_CONFLICT","provider","email"}`, after
+which the app goes on with `POST /link-request` and `/link-verify` exactly as
+the conflict page does; the token is spent by then, so after `/link-verify` the
+app asks the provider for a fresh one and posts it again. The single-use check
+is a read then a write on the pending-links store, so two presentations of one
+token racing each other can both pass; both still need the raw nonce. The answer is `POST /login`'s: the session (tokens in
+the body under `X-Auth-Strategy: bearer`, cookies otherwise) or the
+second-factor challenge (§8.4).
+
+It is off unless `native.audiences` lists at least one client id: every client
+id the app's tokens are issued to (for Google, the Android, iOS and web client
+ids; they need not be `clientId`). On `google` that is all there is to set:
+the issuers (`https://accounts.google.com`, `accounts.google.com`) and the keys
+(`https://www.googleapis.com/oauth2/v3/certs`) come from the core's preset, and
+`native.issuers` and `native.jwksUrl` are refused there as an endpoint override
+is. A generic provider must bring both, under the same `https`-or-loopback rule
+as its endpoints (§8.1). `github` issues no id token, and `native` on it is refused.
+
+```json
+{"oauth": {"providers": {"google": {
+  "clientId": "1234-web.apps.googleusercontent.com",
+  "callbackUrl": "https://auth.example.com/auth/oauth/google/callback",
+  "native": {"audiences": [
+    "1234-web.apps.googleusercontent.com",
+    "1234-android.apps.googleusercontent.com",
+    "1234-ios.apps.googleusercontent.com"
+  ]}
+}}}}
+```
+
+**Native sign-in needs `stores.enable.pendingLinks`** as well as
+`linkedAccounts`: the spent-token record lives there. Without it the core
+answers the route `501`, so RS-11 refuses `native.audiences` at start-up,
+naming the store (§8.3). The reference has no native route (core deviation
+`oauth-native-id-token-sign-in`, [`docs/deviations.md`](deviations.md)).
 
 ## 9. `idProvider.*`, knob by knob
 

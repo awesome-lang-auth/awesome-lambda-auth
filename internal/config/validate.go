@@ -275,6 +275,7 @@ func validateOAuth(c *Config, d *diagnostics) {
 				".authorizationUrl": p.AuthorizationURL,
 				".tokenUrl":         p.TokenURL,
 				".userInfoUrl":      p.UserInfoURL,
+				".native.jwksUrl":   p.Native.JWKSURL,
 			} {
 				if value != "" {
 					d.errf("", base+field,
@@ -282,7 +283,43 @@ func validateOAuth(c *Config, d *diagnostics) {
 						"remove the endpoint override, or configure a generic provider under a different name")
 				}
 			}
+			if len(p.Native.Issuers) > 0 {
+				d.errf("", base+".native.issuers",
+					fmt.Sprintf("%s is a built-in provider whose id-token issuers are fixed", name),
+					"remove native.issuers: the built-in preset already names the provider's issuers")
+			}
+			validateNativeAudiences(d, base, p.Native)
+			if name == "github" && len(p.Native.Audiences) > 0 {
+				// GitHub's OAuth apps issue no OpenID Connect id token, so the
+				// preset has no issuer or keys and no token could ever verify.
+				d.errf("", base+".native.audiences",
+					"github issues no OpenID Connect id token, so it cannot accept native sign-in",
+					"remove native from the github provider")
+			}
 			continue
+		}
+		validateNativeAudiences(d, base, p.Native)
+		if len(p.Native.Audiences) > 0 {
+			// A generic provider brings its own id-token terms, as it brings its
+			// own endpoints: with audiences and no keys or issuer, every token it
+			// is shown would be refused, and the core refuses to start on it.
+			if p.Native.JWKSURL == "" {
+				d.errf("", base+".native.jwksUrl",
+					fmt.Sprintf("generic provider %q accepts native sign-in and does not say where its signing keys are", name),
+					"set native.jwksUrl to the provider's JWKS endpoint, or remove native.audiences")
+			} else {
+				absoluteURL(d, base+".native.jwksUrl", p.Native.JWKSURL, !(isLoopbackURL(p.Native.JWKSURL) && !c.IsProduction()))
+			}
+			if len(p.Native.Issuers) == 0 {
+				d.errf("", base+".native.issuers",
+					fmt.Sprintf("generic provider %q accepts native sign-in and names no issuer, so no id token could verify", name),
+					"list the iss values the provider's id tokens carry, or remove native.audiences")
+			}
+			for i, iss := range p.Native.Issuers {
+				if strings.TrimSpace(iss) == "" {
+					d.errf("", fmt.Sprintf("%s.native.issuers[%d]", base, i), "an empty issuer", "remove it")
+				}
+			}
 		}
 		for field, value := range map[string]string{
 			".authorizationUrl": p.AuthorizationURL,
@@ -320,6 +357,17 @@ func validateOAuth(c *Config, d *diagnostics) {
 			d.errf("", fmt.Sprintf("oauth.provisioning.allowedEmailDomains[%d]", i),
 				fmt.Sprintf("%q is not a domain", dom),
 				"list bare domains such as example.com, without the @")
+		}
+	}
+}
+
+// validateNativeAudiences refuses an empty client id among native.audiences:
+// the core would refuse to start on it, and here the path can be named.
+func validateNativeAudiences(d *diagnostics, base string, n OAuthNative) {
+	for i, aud := range n.Audiences {
+		if strings.TrimSpace(aud) == "" {
+			d.errf("", fmt.Sprintf("%s.native.audiences[%d]", base, i), "an empty client id",
+				"list the client ids the provider issues the app's id tokens to, or remove the entry")
 		}
 	}
 }

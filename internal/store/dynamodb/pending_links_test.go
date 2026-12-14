@@ -19,10 +19,17 @@ const (
 	stateKeyOAuthState = "oauth-state:"
 	stateKeyLinkToken  = "link-token:"
 	stateKeyConflict   = "pending-link:"
+	// stateKeyNativeIDToken is the native route's spent-token record
+	// (awesome-go-auth oauth_native.go nativeReplayKey): the hash of an id
+	// token already exchanged for a session.
+	stateKeyNativeIDToken = "oauth-native-id-token:"
 )
 
 func oauthStateKey() string { return stateKeyOAuthState + randomHex(16) }
 func linkTokenKey() string  { return stateKeyLinkToken + hashOf(randomHex(32)) }
+func nativeIDTokenKey() string {
+	return stateKeyNativeIDToken + hashOf(randomHex(32))
+}
 
 // conflictKey reproduces pendingLinkKey(email, provider): the reference's
 // (email, provider) stash key. Note what it is *not* — high-entropy — which is
@@ -113,6 +120,32 @@ func TestPendingLinkConflictStashIsNotConsumed(t *testing.T) {
 	}
 	if _, err := pending.Get(ctx, key); !errors.Is(err, ErrPendingLinkNotFound) {
 		t.Errorf("Get after Delete = %v, want ErrPendingLinkNotFound", err)
+	}
+}
+
+// TestPendingLinkNativeSpentTokenRecordIsNotConsumed: the native route reads
+// the record to refuse a second presentation of an id token. Consuming it on
+// that read would let the third presentation through, so it must be re-readable
+// for as long as it lives, like the conflict stash.
+func TestPendingLinkNativeSpentTokenRecordIsNotConsumed(t *testing.T) {
+	t.Parallel()
+	if pendingLinkIsSingleUse(nativeIDTokenKey()) {
+		t.Fatal("the spent-token record is classified single-use; a replayed id token would be refused once and then accepted")
+	}
+	if !pendingLinkIsKnown(nativeIDTokenKey()) {
+		t.Error("the spent-token record is not a classified namespace, so every native sign-in would log the unrecognised-namespace warning")
+	}
+	store, _ := newStore(t)
+	pending := store.PendingLinks()
+	ctx := context.Background()
+	key := nativeIDTokenKey()
+	if err := pending.Save(ctx, key, auth.OAuthPendingMeta{Provider: "google", ExpiresAt: time.Now().Add(time.Hour)}, time.Hour); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	for i := range 3 {
+		if _, err := pending.Get(ctx, key); err != nil {
+			t.Fatalf("Get %d: %v, want the record still there", i, err)
+		}
 	}
 }
 

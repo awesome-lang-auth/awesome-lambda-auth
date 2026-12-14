@@ -130,6 +130,7 @@ Generic providers — `GenericOAuthProviderConfig` is already ~90% declarative i
 | `scope` | string | none | — |
 | `additionalAuthParams` | map | none | string values |
 | `profileMap` | map | `[new]` — replaces the `mapProfile` fn, whose default is `id: raw.id ?? raw.sub`, `email: raw.email` (`src/strategies/oauth/generic-oauth.strategy.ts:155-156`) | JSONPath / fallback-chain expressions, e.g. `email: "$.mail ?? $.userPrincipalName"` (§3.3) |
+| `native.audiences`, `native.issuers`, `native.jwksUrl` | string[], string[], string | `[new]` — none: native sign-in (`POST <prefix>/oauth/{name}/native`, core deviation `oauth-native-id-token-sign-in`) is off | audiences non-empty strings; on a generic provider with audiences, `jwksUrl` (https, or http on loopback outside production) and at least one issuer are required; on `google` both are the preset's and refused, on `github` (no id token) `native` is refused; RS-11 requires `stores.enable.pendingLinks` |
 
 Provisioning policy — replaces the abstract `findOrCreateUser(profile, state)` the reference forces integrators to write (§3.3):
 

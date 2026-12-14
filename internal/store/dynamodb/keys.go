@@ -736,7 +736,12 @@ var pendingLinkSingleUsePrefixes = []string{"oauth-state:", "link-token:"}
 // this store's classification is a coupling to key builders the core does not
 // export (oauth_wire.go:417-426), so a core upgrade that renames or adds one cannot
 // be caught at compile time and must at least not pass in silence.
-var pendingLinkReReadablePrefixes = []string{"pending-link:"}
+//
+// "oauth-native-id-token:" is the core's record of an id token the native route
+// accepted (awesome-go-auth oauth_native.go). It is not a credential but the
+// proof one was spent: the core reads it to refuse a second presentation, so
+// consuming it on read would let the third presentation through.
+var pendingLinkReReadablePrefixes = []string{"pending-link:", "oauth-native-id-token:"}
 
 // pendingLinkIsSingleUse reports whether a key names a credential rather than a
 // stash entry.

@@ -196,6 +196,7 @@ func oauthOptions(cfg *config.Config, users auth.UserStore, deliver *delivery, l
 		slog.String("siteUrl", canonical),
 		slog.Int("allowedOrigins", len(allowlist)),
 		slog.String("providers", strings.Join(providerNames(providers), ",")),
+		slog.String("nativeProviders", strings.Join(nativeProviderNames(providers), ",")),
 		slog.Bool("autoCreate", provisioning.AutoCreate),
 		slog.String("onEmailMatch", provisioning.OnEmailMatch),
 		slog.Bool("requireVerifiedEmail", provisioning.RequireVerifiedEmail),
@@ -258,6 +259,19 @@ func oauthProviders(cfg *config.Config) []auth.OAuthProvider {
 		if len(p.ProfileMap) > 0 {
 			provider.ProfileMap = p.ProfileMap
 		}
+		// Native sign-in (POST <prefix>/oauth/{name}/native). The audiences
+		// are always the document's; the issuers and the keys URL are the
+		// preset's on a built-in name (validate.go refuses them there) and the
+		// document's on a generic one.
+		if len(p.Native.Audiences) > 0 {
+			provider.NativeAudiences = append([]string(nil), p.Native.Audiences...)
+		}
+		if len(p.Native.Issuers) > 0 {
+			provider.NativeIssuers = append([]string(nil), p.Native.Issuers...)
+		}
+		if p.Native.JWKSURL != "" {
+			provider.NativeJWKSURL = p.Native.JWKSURL
+		}
 		out = append(out, provider)
 	}
 	return out
@@ -316,6 +330,18 @@ func mergeAuthParams(preset, configured map[string]string) map[string]string {
 	}
 	for k, v := range configured {
 		out[k] = v
+	}
+	return out
+}
+
+// nativeProviderNames are the providers POST <prefix>/oauth/{name}/native
+// accepts an id token from.
+func nativeProviderNames(providers []auth.OAuthProvider) []string {
+	out := make([]string, 0, len(providers))
+	for _, p := range providers {
+		if len(p.NativeAudiences) > 0 {
+			out = append(out, p.Name)
+		}
 	}
 	return out
 }
