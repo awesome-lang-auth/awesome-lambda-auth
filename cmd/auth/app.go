@@ -106,6 +106,15 @@ type Options struct {
 	// trusts; like Mail and SMS, injecting it switches nothing on.
 	HTTPClient *http.Client
 
+	// OAuthEndpoints, when set, is applied to every OAuth provider after it is
+	// built from the document. It exists for the tests alone: the built-in
+	// presets fix their endpoints (Apple's keys, token and revocation
+	// endpoints) and the document may not override them, so this is how a test
+	// points the apple provider at a fake Apple. It is not configuration —
+	// nothing a deployment writes reaches it — and nil, the zero value, leaves
+	// every provider as built.
+	OAuthEndpoints func(*auth.OAuthProvider)
+
 	// UploadStore injects the store the admin console's upload routes write
 	// through and the hosted UI serves uploaded assets from, for the reason
 	// Mail and SMS are injectable: a composition that keeps logos in a bucket
@@ -952,7 +961,7 @@ func coreOptionSets(
 			// is a failed deployment rather than a provider that 500s on its first
 			// callback.
 			name:  "oauth",
-			build: func() ([]auth.Option, error) { return oauthOptions(cfg, users, deliver, log) },
+			build: func() ([]auth.Option, error) { return oauthOptions(cfg, users, deliver, opts.OAuthEndpoints, log) },
 		},
 		{
 			// Identity-provider mode. The second option set that can do I/O at cold

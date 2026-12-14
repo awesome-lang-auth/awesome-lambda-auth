@@ -496,6 +496,19 @@ type OAuthProvider struct {
 	// expressions, e.g. email: "$.mail ?? $.userPrincipalName".
 	ProfileMap map[string]string `json:"profileMap"`
 
+	// TeamID, KeyID and PrivateKey are Sign in with Apple's client
+	// credentials, read only on the built-in "apple" provider (and refused on
+	// any other): Apple authenticates a client with a short-lived ES256 JWT
+	// signed by the developer's .p8 key, not with a static clientSecret.
+	// TeamID is the 10-character Apple Developer Team ID, KeyID the id of the
+	// Sign in with Apple key, and PrivateKey the .p8 file's PEM — a secret
+	// reference like clientSecret, resolved through Secrets Manager → SSM →
+	// environment (AWESOME_AUTH_OAUTH_APPLE_PRIVATE_KEY). A product knob: the
+	// reference has no Apple strategy.
+	TeamID     string `json:"teamId"`
+	KeyID      string `json:"keyId"`
+	PrivateKey Secret `json:"privateKey"`
+
 	// Native turns on POST <prefix>/oauth/{name}/native for this provider: a
 	// native app exchanges the provider's OpenID Connect id token for a
 	// session (the core's OAuthProvider.NativeAudiences). Off unless audiences
@@ -865,6 +878,20 @@ type Admin struct {
 	// otherwise), refused without invitations.enabled, and the loader warns
 	// whenever it is on.
 	RevealInvitationToken bool `json:"revealInvitationToken"`
+
+	// DeleteUserRevokesProviderGrants makes DELETE <admin>/api/users/{id}
+	// revoke the provider grants the user's links kept (Sign in with Apple's
+	// refresh token) and delete the links, as DELETE <prefix>/account does —
+	// the core's AdminOptions.DeleteUserRevokesProviderGrants. [new].
+	//
+	// For a realm whose erasure runs on the admin route, called by a back
+	// office through admin.machineAccess, because the users' own account
+	// deletion is closed at the edge: Apple requires the grant revoked when
+	// the account goes, whichever route deletes it. Off by default, which is
+	// the reference's route: the DynamoDB store sweeps the links with the
+	// user, so their refresh tokens go unrevoked. The loader warns when an
+	// apple provider is configured beside the console with this off.
+	DeleteUserRevokesProviderGrants bool `json:"deleteUserRevokesProviderGrants"`
 }
 
 // AdminMachineAccess covers admin.machineAccess.*. One credential kind today,

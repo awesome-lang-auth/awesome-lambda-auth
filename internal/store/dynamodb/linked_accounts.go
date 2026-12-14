@@ -40,6 +40,15 @@ var _ auth.LinkedAccountStore = (*LinkedAccounts)(nil)
 // types into its own vocabulary.
 func (s *Store) LinkedAccounts() auth.LinkedAccountStore { return &LinkedAccounts{store: s} }
 
+// The attributes of the provider grant a link keeps for revocation
+// (auth.OAuthLinkedAccount.RevocationToken, RevocationClientID). Absent on
+// every link that has none, so an item written before them reads back as
+// before.
+const (
+	attrRevocationToken    = "revocationToken"
+	attrRevocationClientID = "revocationClientId"
+)
+
 // ErrLinkedAccountNotFound is returned by FindByProvider for a provider account
 // nobody has linked. The message is MemoryLinkedAccounts' verbatim
 // (oauth.go:409), so nothing that surfaces err.Error() changes; the sentinel
@@ -85,6 +94,13 @@ func linkItem(link auth.OAuthLinkedAccount) item {
 		s(attrEmail, link.Email).
 		s(attrName, link.Name).
 		s(attrPicture, link.Picture).
+		// The provider refresh token kept for the revocation on account
+		// deletion (Sign in with Apple). It lives on the canonical item only:
+		// the GSI1 projection names no profile or secret attribute (table.go),
+		// so it has one physical copy, under the table's encryption at rest, as
+		// totpSecret does.
+		s(attrRevocationToken, link.RevocationToken).
+		s(attrRevocationClientID, link.RevocationClientID).
 		t(attrCreatedAt, link.CreatedAt).
 		// The by-owner fan-out. GSI1PK is tenant-less because ListForUser is:
 		// a user id is 16 random bytes (security.go:18-26), so USERID#<u> is
@@ -119,6 +135,9 @@ func linkFromItem(m map[string]types.AttributeValue) (auth.OAuthLinkedAccount, e
 		Email:      getS(m, attrEmail),
 		Name:       getS(m, attrName),
 		Picture:    getS(m, attrPicture),
+
+		RevocationToken:    getS(m, attrRevocationToken),
+		RevocationClientID: getS(m, attrRevocationClientID),
 	}
 	var err error
 	if link.CreatedAt, err = getTime(m, attrCreatedAt); err != nil {

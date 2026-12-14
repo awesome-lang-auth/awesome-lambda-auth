@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -138,7 +140,7 @@ type oauthStoreProvider interface {
 // that 500s on its first callback. The provisioning policy is validated here
 // for the same reason, before auth.New would validate it without a path to
 // blame.
-func oauthOptions(cfg *config.Config, users auth.UserStore, deliver *delivery, log *slog.Logger) ([]auth.Option, error) {
+func oauthOptions(cfg *config.Config, users auth.UserStore, deliver *delivery, endpoints func(*auth.OAuthProvider), log *slog.Logger) ([]auth.Option, error) {
 	canonical, allowlist := siteURLs(cfg)
 	wiring := auth.OAuthWiring{
 		AllowedOrigins: allowlist,
@@ -181,7 +183,58 @@ func oauthOptions(cfg *config.Config, users auth.UserStore, deliver *delivery, l
 	}
 	wiring.Provisioning = &provisioning
 
-	providers := oauthProviders(cfg)
+	providers, err := oauthProviders(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if endpoints != nil {
+		// Options.OAuthEndpoints, a test seam: Apple's endpoints are fixed by
+		// the preset and refused in the document, so this is the only way a
+		// test reaches a fake Apple. Nil in the binary.
+		for i := range providers {
+			endpoints(&providers[i])
+		}
+	}
+	// Account deletion revokes the provider grants the native route kept
+	// (Sign in with Apple's refresh token). The deletion stands when a
+	// revocation fails; this is where that is said, without the token.
+	wiring.OnRevokeError = func(_ context.Context, f auth.OAuthRevokeFailure) {
+		if errors.Is(f.Err, auth.ErrLinkNotDeleted) {
+			// The grant itself has been dealt with (and reported on its own
+			// if it failed); what is left is the link item, with any refresh
+			// token it kept, after its user is gone.
+			log.Warn("oauth link not deleted on account deletion",
+				slog.String("userId", f.UserID),
+				slog.String("provider", f.Provider),
+				slog.String("providerAccountId", f.ProviderAccountID),
+				slog.String("error", f.Err.Error()),
+				slog.String("remedy", "the account is deleted but its provider link item is still in the table, with any refresh token it kept, "+
+					"and a sign-in with that provider account resolves to the deleted user: delete the link item (pk OAUTH#<provider>#<providerAccountId>) "+
+					"and its link-id pointer once the table answers"))
+			return
+		}
+		log.Warn("oauth grant not revoked on account deletion",
+			slog.String("userId", f.UserID),
+			slog.String("provider", f.Provider),
+			slog.String("providerAccountId", f.ProviderAccountID),
+			slog.String("error", f.Err.Error()),
+			slog.String("remedy", "the account and its links are deleted and the token went with them, so the grant cannot be revoked from here: "+
+				"the person can remove the app in their Apple ID settings (Sign in with Apple); if this repeats, check the provider's "+
+				"status and oauth.providers.apple teamId, keyId and privateKey"))
+	}
+	// A native sign-in whose authorizationCode could not be exchanged: the
+	// sign-in succeeded, but no refresh token is kept, so deleting the account
+	// will have nothing to revoke. A wrong teamId, keyId or privateKey shows
+	// here first and nowhere else.
+	wiring.OnCodeExchangeError = func(_ context.Context, f auth.OAuthCodeExchangeFailure) {
+		log.Warn("oauth authorization code not exchanged; no grant kept for revocation",
+			slog.String("userId", f.UserID),
+			slog.String("provider", f.Provider),
+			slog.String("providerAccountId", f.ProviderAccountID),
+			slog.String("error", f.Err.Error()),
+			slog.String("remedy", "check oauth.providers.apple teamId, keyId and privateKey against the Apple Developer account; "+
+				"the next sign-in that carries a code stores the token"))
+	}
 	if len(providers) > 0 {
 		svc, err := auth.NewOAuthServiceWithConfig(providers...)
 		if err != nil {
@@ -222,7 +275,7 @@ func oauthOptions(cfg *config.Config, users auth.UserStore, deliver *delivery, l
 // hardcodes the scopes: a deployment that needs Google to consent to one more
 // scope should not have to fork a strategy for it, and the value is visible in
 // the document either way.
-func oauthProviders(cfg *config.Config) []auth.OAuthProvider {
+func oauthProviders(cfg *config.Config) ([]auth.OAuthProvider, error) {
 	names := make([]string, 0, len(cfg.OAuth.Providers))
 	for name := range cfg.OAuth.Providers {
 		names = append(names, name)
@@ -240,6 +293,17 @@ func oauthProviders(cfg *config.Config) []auth.OAuthProvider {
 			provider = auth.GoogleProvider(p.ClientID, secret, p.CallbackURL)
 		case oauthProviderGitHub:
 			provider = auth.GitHubProvider(p.ClientID, secret, p.CallbackURL)
+		case oauthProviderApple:
+			// Sign in with Apple: the client secret is minted per request from
+			// the .p8 key (auth.AppleClientSecret), so a key that does not
+			// parse is a cold-start failure naming the path, never a sign-in
+			// that 500s. RS-11 has already required the three values.
+			minter, err := auth.NewAppleClientSecret(p.TeamID, p.KeyID, applePEM(cfg.SecretValue("oauth.providers.apple.privateKey")))
+			if err != nil {
+				return nil, fmt.Errorf("config: refusing to start: oauth.providers.apple.privateKey: %w -- "+
+					"store the .p8 file Apple issued, PEM and all, with teamId and keyId beside it", err)
+			}
+			provider = auth.AppleProvider(p.ClientID, p.CallbackURL, minter)
 		default:
 			provider = auth.OAuthProvider{
 				Name:         name,
@@ -274,15 +338,27 @@ func oauthProviders(cfg *config.Config) []auth.OAuthProvider {
 		}
 		out = append(out, provider)
 	}
-	return out
+	return out, nil
 }
 
-// The two provider names the reference hard-codes and the core ships presets
-// for. Everything else is a generic provider.
+// The provider names the core ships presets for: the two the reference
+// hard-codes, and Sign in with Apple (a product addition). Everything else is a
+// generic provider.
 const (
 	oauthProviderGoogle = "google"
 	oauthProviderGitHub = "github"
+	oauthProviderApple  = "apple"
 )
+
+// applePEM restores the line breaks of a .p8 key that was stored with them
+// escaped — the usual result of putting a PEM into one environment variable or
+// one JSON string — and leaves a real PEM alone.
+func applePEM(value string) []byte {
+	if strings.Contains(value, "\n") {
+		return []byte(value)
+	}
+	return []byte(strings.ReplaceAll(value, `\n`, "\n"))
+}
 
 // oauthProvisioning maps oauth.provisioning onto the core's policy.
 //

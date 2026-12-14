@@ -924,15 +924,31 @@ func checkRS11OAuthProviders(c *Config, d *diagnostics) {
 		}
 
 		secretPath := base + ".clientSecret"
-		missing := make([]string, 0, 3)
+		missing := make([]string, 0, 4)
 		if p.ClientID == "" {
 			missing = append(missing, "clientId")
 		}
-		if c.SecretValue(secretPath) == "" {
-			missing = append(missing, "clientSecret")
-		}
-		if p.CallbackURL == "" {
-			missing = append(missing, "callbackUrl")
+		if name == "apple" {
+			// Sign in with Apple mints its client secret from the .p8 key, and
+			// signs in through the native route only, so it needs the three
+			// key coordinates and no callbackUrl (one, when given, is the
+			// redirect_uri of a code the web obtained under clientId).
+			if p.TeamID == "" {
+				missing = append(missing, "teamId")
+			}
+			if p.KeyID == "" {
+				missing = append(missing, "keyId")
+			}
+			if c.SecretValue(base+".privateKey") == "" {
+				missing = append(missing, "privateKey")
+			}
+		} else {
+			if c.SecretValue(secretPath) == "" {
+				missing = append(missing, "clientSecret")
+			}
+			if p.CallbackURL == "" {
+				missing = append(missing, "callbackUrl")
+			}
 		}
 		if len(missing) == 0 {
 			continue
