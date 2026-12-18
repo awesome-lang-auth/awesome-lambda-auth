@@ -735,6 +735,30 @@ func collectRealmWarnings(cfg *Config) {
 			"set admin.deleteUserRevokesProviderGrants: true if accounts are deleted through the console or a back office; leave it off only if every deletion goes through DELETE <prefix>/account")
 	}
 
+	// The admin deletion's event with nowhere to go. Nothing is refused: a
+	// realm may set the option ahead of the tools surface, and the route then
+	// deletes exactly as without it. But nothing is published until the tools
+	// surface gives the core a bus, and nothing is delivered until the webhooks
+	// store holds a subscription to identity.user.deleted.
+	if cfg.Admin.DeleteUserEmitsEvent {
+		var missing []string
+		if !cfg.Admin.Enabled {
+			missing = append(missing, "admin.enabled is off, so the route is not mounted")
+		}
+		if !cfg.Tools.Enabled {
+			missing = append(missing, "tools.enabled is off, so the core has no event bus and the event is never published")
+		}
+		if !cfg.Stores.Enable.Webhooks {
+			missing = append(missing, "stores.enable.webhooks is off, so no outgoing-webhook subscription can receive it")
+		}
+		if len(missing) > 0 {
+			cfg.warn("admin.deleteUserEmitsEvent",
+				"DELETE <admin>/api/users/{id} is asked to publish identity.user.deleted, but "+strings.Join(missing, "; ")+
+					" -- a user deleted there reaches no subscriber, as if the option were off",
+				"turn on admin.enabled, tools.enabled and stores.enable.webhooks and subscribe the consumer to identity.user.deleted (set tools.outboundWebhooks.queueUrl so the delivery does not race the response); leave the option on in the meantime only if that is planned")
+		}
+	}
+
 	// Invitations under twoFactor.required without forced enrolment. Nothing
 	// is refused: an operator can still enrol each invitee out of band once it
 	// has accepted, which is the posture the realm without enrolOnLogin

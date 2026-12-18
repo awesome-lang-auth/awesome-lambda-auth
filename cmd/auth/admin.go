@@ -482,6 +482,11 @@ func adminHTTPOptions(cfg *config.Config) auth.AdminOptions {
 		// them, revokes each kept grant once (Sign in with Apple) and deletes
 		// the links. Failures reach the OnRevokeError log line (oauth.go).
 		DeleteUserRevokesProviderGrants: cfg.Admin.DeleteUserRevokesProviderGrants,
+		// admin.deleteUserEmitsEvent: DELETE <admin>/api/users/{id} publishes
+		// identity.user.deleted as DELETE <prefix>/account does, on the tools
+		// bus (app.Events), so the outgoing webhooks — queued with
+		// tools.outboundWebhooks.queueUrl — carry it the same way.
+		DeleteUserEmitsEvent: cfg.Admin.DeleteUserEmitsEvent,
 	}
 	if prefix := cfg.Admin.CookiePrefix; prefix != "" {
 		out.CookiePrefix = &prefix

@@ -8,6 +8,20 @@ under [Unreleased].
 
 ## [Unreleased]
 
+### Added — the admin deletion can publish `identity.user.deleted` (awesome-go-auth, v0.24.0; off by default)
+
+- **`admin.deleteUserEmitsEvent`** (off by default,
+  `AWESOME_AUTH_ADMIN_DELETE_USER_EMITS_EVENT`): a `DELETE
+  <admin>/api/users/{id}` that deleted the user publishes the same
+  `identity.user.deleted` as `DELETE /account` (user id only), so an
+  outgoing-webhook subscription receives the same envelope and payload version
+  from either route, queued on `tools.outboundWebhooks.queueUrl` when set. For
+  a realm whose erasure runs on the admin route through `admin.machineAccess`.
+  The loader warns when it is on with `admin.enabled`, `tools.enabled` or
+  `stores.enable.webhooks` off (the event would reach no subscriber). Core
+  deviation `admin-user-deletion-emits-user-deleted`
+  (`docs/config-reference.md` §16.11).
+
 ### Added — Sign in with Apple, and the grant revoked on account deletion (awesome-go-auth, v0.23.0; off unless configured)
 
 - **`oauth.providers.apple`**: the core's `apple` preset, signing in through

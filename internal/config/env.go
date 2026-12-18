@@ -279,6 +279,7 @@ func envBindings() []envBinding {
 		envString("AWESOME_AUTH_ADMIN_LOGIN_PATH", "admin.loginPath", func(c *Config, v string) { c.Admin.LoginPath = v }),
 		envBool("AWESOME_AUTH_ADMIN_REVEAL_INVITATION_TOKEN", "admin.revealInvitationToken", func(c *Config, v bool) { c.Admin.RevealInvitationToken = v }),
 		envBool("AWESOME_AUTH_ADMIN_DELETE_USER_REVOKES_PROVIDER_GRANTS", "admin.deleteUserRevokesProviderGrants", func(c *Config, v bool) { c.Admin.DeleteUserRevokesProviderGrants = v }),
+		envBool("AWESOME_AUTH_ADMIN_DELETE_USER_EMITS_EVENT", "admin.deleteUserEmitsEvent", func(c *Config, v bool) { c.Admin.DeleteUserEmitsEvent = v }),
 		envString("AWESOME_AUTH_ADMIN_BASE_PATH", "admin.basePath", func(c *Config, v string) { c.Admin.BasePath = v }),
 		envDuration("AWESOME_AUTH_ADMIN_SESSION_TTL", "admin.sessionTtl", func(c *Config, v Duration) { c.Admin.SessionTTL = v }),
 		envInt("AWESOME_AUTH_ADMIN_UPLOAD_MAX_FILE_SIZE_MB", "admin.upload.maxFileSizeMb", func(c *Config, v int) { c.Admin.Upload.MaxFileSizeMb = v }),
