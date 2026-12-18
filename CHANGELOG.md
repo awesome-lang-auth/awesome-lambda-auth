@@ -11,7 +11,8 @@ under [Unreleased].
 ### Added — the admin deletion can publish `identity.user.deleted` (awesome-go-auth, v0.24.0; off by default)
 
 - **`admin.deleteUserEmitsEvent`** (off by default,
-  `AWESOME_AUTH_ADMIN_DELETE_USER_EMITS_EVENT`): a `DELETE
+  `AWESOME_AUTH_ADMIN_DELETE_USER_EMITS_EVENT`, SAM parameter
+  `AdminDeleteUserEmitsEvent`): a `DELETE
   <admin>/api/users/{id}` that deleted the user publishes the same
   `identity.user.deleted` as `DELETE /account` (user id only), so an
   outgoing-webhook subscription receives the same envelope and payload version

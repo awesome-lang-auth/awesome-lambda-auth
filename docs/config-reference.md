@@ -2946,6 +2946,9 @@ their Apple ID settings.
 |---|---|---|---|
 | `admin.deleteUserEmitsEvent` | boolean | `false` | `AWESOME_AUTH_ADMIN_DELETE_USER_EMITS_EVENT` |
 
+SAM parameter `AdminDeleteUserEmitsEvent` (`"true"` sets the variable; `"false"`,
+the default, leaves the document's value).
+
 The core's `AdminOptions.DeleteUserEmitsEvent` (core deviation
 `admin-user-deletion-emits-user-deleted`). With it, a `DELETE
 <admin>/api/users/{id}` that deleted the user publishes `identity.user.deleted`
