@@ -52,6 +52,8 @@ func TestRealmPolicyVariablesAreSetOnlyWhenTrue(t *testing.T) {
 		"InvitationsEnabled":         {"InvitationsAreEnabled", "AWESOME_AUTH_INVITATIONS_ENABLED"},
 		"InvitationsReinvite":        {"InvitationsMayReinvite", "AWESOME_AUTH_INVITATIONS_REINVITE"},
 		"AdminRevealInvitationToken": {"AdminRevealsInvitationToken", "AWESOME_AUTH_ADMIN_REVEAL_INVITATION_TOKEN"},
+		// The admin deletion's event (awesome-go-auth v0.24.0), by the same rule.
+		"AdminDeleteUserEmitsEvent": {"AdminDeleteEmitsEvent", "AWESOME_AUTH_ADMIN_DELETE_USER_EMITS_EVENT"},
 	} {
 		p, ok := tpl.parameters[param]
 		if !ok {

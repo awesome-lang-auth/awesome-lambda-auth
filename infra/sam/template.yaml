@@ -89,7 +89,7 @@ Metadata:
       - Label: {default: Origin verification (front door)}
         Parameters: [OriginVerifySecretArn, OriginVerifyHeader, OriginVerifyExemptHealthz]
       - Label: {default: Admin console}
-        Parameters: [EnableAdminConsole, AdminAccessPolicy, AdminRootEmail, AdminRootPasswordHashArn, EnableAdminUploads, AdminMachinePrincipalArns]
+        Parameters: [EnableAdminConsole, AdminAccessPolicy, AdminRootEmail, AdminRootPasswordHashArn, EnableAdminUploads, AdminMachinePrincipalArns, AdminDeleteUserEmitsEvent]
       - Label: {default: Outgoing webhook queue (D9b)}
         Parameters: [EnableWebhookQueue, WebhookQueueMaxReceiveCount, WebhookWorkerMaxConcurrency]
       - Label: {default: Observability and alarms}
@@ -1626,6 +1626,20 @@ Parameters:
       and name). Requires EnableAdminConsole "true". Placeholder is empty on
       purpose; never commit an ARN.
 
+  AdminDeleteUserEmitsEvent:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      AWESOME_AUTH_ADMIN_DELETE_USER_EMITS_EVENT. "true" makes DELETE
+      <admin>/api/users/{id} publish identity.user.deleted as DELETE
+      <prefix>/account does (the user id only), so an outgoing-webhook
+      subscription receives the same envelope from either route. It reaches a
+      subscriber only with EnableAdminConsole, EnableTools and the webhooks
+      store; the function warns at cold start when one is missing, and does
+      not refuse, so a realm may set it ahead of them. "false" — the default —
+      leaves the ConfigFile's value (off unless the document turns it on).
+
   # -----------------------------------------------------------------------
   # Observability, alarms and budget
   # =======================================================================
@@ -1944,6 +1958,7 @@ Conditions:
   HasInvitationsTtl: !Not [!Equals [!Ref InvitationsTtl, '']]
   InvitationsMayReinvite: !Equals [!Ref InvitationsReinvite, 'true']
   AdminRevealsInvitationToken: !Equals [!Ref AdminRevealInvitationToken, 'true']
+  AdminDeleteEmitsEvent: !Equals [!Ref AdminDeleteUserEmitsEvent, 'true']
 
   # Observability. HasAlarmTarget is the one every notifying resource is gated
   # on: with neither parameter set, no topic is created, no subscription exists,
@@ -2890,6 +2905,7 @@ Resources:
           AWESOME_AUTH_INVITATIONS_TTL: !If [HasInvitationsTtl, !Ref InvitationsTtl, !Ref 'AWS::NoValue']
           AWESOME_AUTH_INVITATIONS_REINVITE: !If [InvitationsMayReinvite, 'true', !Ref 'AWS::NoValue']
           AWESOME_AUTH_ADMIN_REVEAL_INVITATION_TOKEN: !If [AdminRevealsInvitationToken, 'true', !Ref 'AWS::NoValue']
+          AWESOME_AUTH_ADMIN_DELETE_USER_EMITS_EVENT: !If [AdminDeleteEmitsEvent, 'true', !Ref 'AWS::NoValue']
           AWESOME_AUTH_JWT_CLAIMS_WEBHOOK_URL: !If [HasClaimsWebhook, !Ref ClaimsWebhookUrl, !Ref 'AWS::NoValue']
           # !Sub rather than !Ref: a Lambda environment variable is a string,
           # and the parameter is a Number so that CloudFormation enforces the

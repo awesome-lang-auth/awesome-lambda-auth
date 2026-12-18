@@ -2940,6 +2940,38 @@ is deleted, so a delete that failed after the sweep and is retried finds no
 link left to revoke; that grant is not reported, and the person removes it in
 their Apple ID settings.
 
+### 16.11 `admin.deleteUserEmitsEvent` — the deletion event on the admin route
+
+| Path | Type | Default | Env var |
+|---|---|---|---|
+| `admin.deleteUserEmitsEvent` | boolean | `false` | `AWESOME_AUTH_ADMIN_DELETE_USER_EMITS_EVENT` |
+
+SAM parameter `AdminDeleteUserEmitsEvent` (`"true"` sets the variable; `"false"`,
+the default, leaves the document's value).
+
+The core's `AdminOptions.DeleteUserEmitsEvent` (core deviation
+`admin-user-deletion-emits-user-deleted`). With it, a `DELETE
+<admin>/api/users/{id}` that deleted the user publishes `identity.user.deleted`
+exactly as `DELETE <apiPrefix>/account` does: the user id and nothing else, on
+the same event bus, so an outgoing-webhook subscription to
+`identity.user.deleted` receives the same envelope, in the same
+`tools.outboundWebhooks.payloadVersion`, from either route — enqueued on
+`tools.outboundWebhooks.queueUrl` when it is set (§17.4). It is published after
+the provider grants when §16.10 is also on; a deletion that fails publishes
+nothing. Nothing else of the account deletion comes with it.
+
+It is for a realm whose erasure runs on the admin route (a back office on
+`admin.machineAccess`, §16.9, with the users' own `DELETE
+<apiPrefix>/account` closed at the edge) while services downstream keep a
+projection of the user that the deletion has to reach.
+
+Off, the route is the reference's and publishes nothing. The event has a bus
+only with `tools.enabled` and a subscriber only with `stores.enable.webhooks`,
+so the loader warns — it does not refuse, because a realm may set the option
+ahead of the tools surface — when the option is on and `admin.enabled`,
+`tools.enabled` or `stores.enable.webhooks` is off: until then a user deleted on
+the admin route reaches no subscriber.
+
 ## 17. `tools.*`, knob by knob
 
 The tools surface: `POST <tools>/track/{eventName}`, `POST <tools>/notify/{target}`,

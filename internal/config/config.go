@@ -892,6 +892,20 @@ type Admin struct {
 	// user, so their refresh tokens go unrevoked. The loader warns when an
 	// apple provider is configured beside the console with this off.
 	DeleteUserRevokesProviderGrants bool `json:"deleteUserRevokesProviderGrants"`
+
+	// DeleteUserEmitsEvent makes DELETE <admin>/api/users/{id} publish the
+	// identity.user.deleted that DELETE <prefix>/account publishes — the
+	// core's AdminOptions.DeleteUserEmitsEvent. [new]. The same event, user id
+	// only, on the same bus, so an outgoing-webhook subscription receives the
+	// same envelope and payload version from either route.
+	//
+	// For a realm whose erasure runs on the admin route (a back office through
+	// admin.machineAccess, the users' own deletion closed at the edge) while
+	// services downstream keep a projection of the user. Off by default, which
+	// is the reference's route: it publishes nothing. The event has a bus only
+	// with tools.enabled, and a subscriber only with the webhooks store, so the
+	// loader warns when it is on without them.
+	DeleteUserEmitsEvent bool `json:"deleteUserEmitsEvent"`
 }
 
 // AdminMachineAccess covers admin.machineAccess.*. One credential kind today,
