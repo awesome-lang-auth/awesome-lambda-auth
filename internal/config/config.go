@@ -323,6 +323,29 @@ type Sessions struct {
 	// (rules.go, checkSessionRevocation) refuses it on a driver that cannot.
 	// [new] — the reference has no such option.
 	RevokeOnPasswordReset bool `json:"revokeOnPasswordReset"`
+
+	// RevokeOthersOnPasswordChange makes a successful POST
+	// <prefix>/change-password end every session of the account but the one it
+	// was asked from (the core's Config.RevokeOtherSessionsOnPasswordChange,
+	// v0.25.0; the core deviation change-password-can-end-the-other-sessions).
+	// Off by default, the reference's answer. What an ended session's tokens
+	// answer, and the store it needs, are RevokeOnPasswordReset's. [new]
+	RevokeOthersOnPasswordChange bool `json:"revokeOthersOnPasswordChange"`
+
+	// EmitRevokedEvents makes the acts that end a session, a logout apart,
+	// publish identity.session.revoked (the core's Config.SessionRevokedEvents,
+	// v0.25.0; the core deviation session-revoked-events-are-an-option): one
+	// event per act, with the user id, the reason and the sessions that may
+	// still hold an accepted access token. Off by default, the reference's
+	// silence. [new]
+	//
+	// For a deployment under checkOn refresh or none whose access tokens are
+	// verified elsewhere, by somebody who keeps a list of ended sessions: fed
+	// from an outgoing-webhook subscription to this event and to
+	// identity.auth.logout, it refuses in seconds what would otherwise be
+	// accepted until it expires. It has a bus only with tools.enabled and a
+	// subscriber only with the webhooks store; the loader warns without them.
+	EmitRevokedEvents bool `json:"emitRevokedEvents"`
 }
 
 // Registration covers registration.*: whether anyone may create an account
@@ -358,6 +381,14 @@ type Registration struct {
 	// domain is matched on the address the provider asserts), and the loader
 	// warns about the narrowed shape it admits (collectWarnings).
 	Closed bool `json:"closed"`
+
+	// CheckEmail makes POST <prefix>/register refuse an address that does not
+	// have the form of one, 400 INVALID_INPUT "Email address is not valid",
+	// before anything is read or stored (the core's Config.CheckEmailOnRegister,
+	// v0.25.0; the core deviation register-can-check-the-email-address). A
+	// check of form: the domain is not looked up. Off by default, which accepts
+	// any non-empty address as every earlier release did. [new]
+	CheckEmail bool `json:"checkEmail"`
 }
 
 // Invitations covers invitations.*: staff invitations, the way a closed realm

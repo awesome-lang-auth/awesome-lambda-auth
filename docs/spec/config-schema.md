@@ -70,6 +70,8 @@ Derived behavior preserved as-is (no knobs): CSRF cookie named `csrf-token`, `ht
 |---|---|---|---|---|
 | `sessions.checkOn` | `allcalls\|refresh\|none` | `'refresh'` at the refresh endpoint (`src/router/auth.router.ts:634`); middleware acts only on the literal `'allcalls'` (`src/middleware/auth.middleware.ts:47`), so unset ≡ `'refresh'` | enum | `AWESOME_AUTH_SESSIONS_CHECK_ON` |
 | `sessions.revokeOnPasswordReset` | boolean | `[new]` — `false`: a reset leaves every session alive, as the reference's does. The core's `Config.RevokeSessionsOnPasswordReset` (v0.16.0; core `reset-password-can-revoke-sessions`): a successful reset revokes every session of the account and refuses what the old password minted (OIDC codes, a store account's console token, a login in flight). Warned under `sessions.checkOn` `refresh` or `none`, where an access token issued before the reset works until it expires | STORE: refused on a driver whose session store cannot end every session of an account (`StoreCapabilities.RevokeUserSessions`: memory and dynamodb yes, postgres no) | `AWESOME_AUTH_SESSIONS_REVOKE_ON_PASSWORD_RESET` |
+| `sessions.revokeOthersOnPasswordChange` | boolean | `[new]` — `false`: a password change leaves every session alive, as the reference's does. The core's `Config.RevokeOtherSessionsOnPasswordChange` (v0.25.0; core `change-password-can-end-the-other-sessions`) | STORE: refused on a driver whose session store cannot end every other session of an account | `AWESOME_AUTH_SESSIONS_REVOKE_OTHERS_ON_PASSWORD_CHANGE` |
+| `sessions.emitRevokedEvents` | boolean | `[new]` — `false`: `identity.session.revoked` is declared and never published, as in the reference. The core's `Config.SessionRevokedEvents` (v0.25.0; core `session-revoked-events-are-an-option`) | warned without `tools.enabled` or `stores.enable.webhooks` | `AWESOME_AUTH_SESSIONS_EMIT_REVOKED_EVENTS` |
 
 **Client coupling to document:** the `SESSION_REVOKED` 401 is emitted only when `sessions.checkOn: allcalls` (`src/middleware/auth.middleware.ts:47-52`). Clients relying on it for instant logout implicitly require that value.
 
@@ -413,6 +415,7 @@ Added by PR #56 on the private dev line (pin and re-check of 2026-09-11 in [reco
 | Path | Type | Default (code) | Validation | Env var |
 |---|---|---|---|---|
 | `registration.closed` | boolean | `[new]` — `false`. The reference mounts `POST /register` only when the host passes `onRegister` (`src/router/auth.router.ts:712-715`) and reports `features.register: !!onRegister` (`src/router/ui.router.ts:115`); this product ships registration, so the hookless deployment is a flag: the core's `HTTPConfig.ClosedRegistration` (core `register-route-is-always-mounted`) | with an OAuth provider configured, refused beside `oauth.provisioning.autoCreate` unless `allowedEmailDomains` narrows it **and** `requireVerifiedEmail` is on (RS-19) | `AWESOME_AUTH_REGISTRATION_CLOSED` |
+| `registration.checkEmail` | boolean | `[new]` — `false`: any non-empty address registers. The core's `Config.CheckEmailOnRegister` (v0.25.0; core `register-can-check-the-email-address`) | — | `AWESOME_AUTH_REGISTRATION_CHECK_EMAIL` |
 
 ## 2. Refuse-to-start rules
 

@@ -551,7 +551,9 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		slog.Bool("twoFactorEnrolOnLogin", cfg.TwoFactor.EnrolOnLogin),
 		slog.Int("twoFactorEnrolmentTokenTtlMinutes", enrolmentTokenMinutes(cfg)),
 		slog.Int("twoFactorChangeMaxAgeMinutes", secondFactorChangeMinutes(cfg)),
-		slog.Bool("sessionsRevokeOnPasswordReset", cfg.Sessions.RevokeOnPasswordReset))
+		slog.Bool("sessionsRevokeOnPasswordReset", cfg.Sessions.RevokeOnPasswordReset),
+		slog.Bool("sessionsRevokeOthersOnPasswordChange", cfg.Sessions.RevokeOthersOnPasswordChange),
+		slog.Bool("sessionsEmitRevokedEvents", cfg.Sessions.EmitRevokedEvents))
 
 	return app, nil
 }
@@ -811,6 +813,12 @@ func coreOptions(cfg *config.Config, users auth.UserStore, sessions auth.Session
 		// neither revoke in one call nor list (NewService) — so a deployment
 		// that loaded and built has a store the option is sound on.
 		auth.WithRevokeSessionsOnPasswordReset(cfg.Sessions.RevokeOnPasswordReset),
+		// sessions.revokeOthersOnPasswordChange, sessions.emitRevokedEvents and
+		// registration.checkEmail (core v0.25.0), passed as written: false is
+		// the core's default for each.
+		auth.WithRevokeOtherSessionsOnPasswordChange(cfg.Sessions.RevokeOthersOnPasswordChange),
+		auth.WithSessionRevokedEvents(cfg.Sessions.EmitRevokedEvents),
+		auth.WithCheckEmailOnRegister(cfg.Registration.CheckEmail),
 		// email.verification.mode (core WithEmailVerificationMode): none keeps
 		// a self-registered address verified at once, lazy signs it in
 		// unverified, strict refuses its login with 403 EMAIL_NOT_VERIFIED
@@ -1552,6 +1560,9 @@ func resourceServerCredentialKnobGaps(cfg *config.Config) []knobGap {
 	}{
 		{"security.forgotPassword.minResponseMs", "POST <prefix>/forgot-password", cfg.Security.ForgotPassword.MinResponseMs != 0},
 		{"sessions.revokeOnPasswordReset", "POST <prefix>/reset-password", cfg.Sessions.RevokeOnPasswordReset},
+		{"sessions.revokeOthersOnPasswordChange", "POST <prefix>/change-password", cfg.Sessions.RevokeOthersOnPasswordChange},
+		{"sessions.emitRevokedEvents", "the routes that end a session", cfg.Sessions.EmitRevokedEvents},
+		{"registration.checkEmail", "POST <prefix>/register", cfg.Registration.CheckEmail},
 		{"twoFactor.enrolmentTokenTtlMinutes", "POST <prefix>/login, /2fa/setup or /2fa/verify-setup", cfg.TwoFactor.EnrolmentTokenTTLMinutes != 0},
 	} {
 		if !row.set {

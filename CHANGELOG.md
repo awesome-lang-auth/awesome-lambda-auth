@@ -8,6 +8,31 @@ under [Unreleased].
 
 ## [Unreleased]
 
+### Added — ended sessions are announced, and a password change can end the others (awesome-go-auth, v0.25.0; off by default)
+
+- **`sessions.emitRevokedEvents`**
+  (`AWESOME_AUTH_SESSIONS_EMIT_REVOKED_EVENTS`): a password reset that ends the
+  sessions, a password change that ends the others, `DELETE
+  <prefix>/sessions/{handle}`, the admin's revocation and the other acts that end
+  a session publish `identity.session.revoked`, one event per act, with the
+  reason and the ended sessions. An outgoing-webhook subscriber that verifies
+  access tokens without reading the sessions can refuse them before they expire.
+  The loader warns when it is on without `tools.enabled` or
+  `stores.enable.webhooks` (`docs/config-reference.md` §23.1).
+- **`sessions.revokeOthersOnPasswordChange`**
+  (`AWESOME_AUTH_SESSIONS_REVOKE_OTHERS_ON_PASSWORD_CHANGE`): a password change
+  ends every session of the account but the caller's. The DynamoDB store
+  implements `auth.OtherSessionsRevoker` in one transaction on the account's
+  session epoch (§23.2).
+- **`registration.checkEmail`** (`AWESOME_AUTH_REGISTRATION_CHECK_EMAIL`): `POST
+  <prefix>/register` refuses a malformed address, `400 INVALID_INPUT` (§23.3).
+
+### Fixed — a sign-out made with an access token alone is announced (awesome-go-auth, v0.25.0)
+
+- `POST <prefix>/logout` without a refresh token revoked the session and
+  published nothing; it publishes `identity.auth.logout` with the session, as
+  the one made with the refresh token does.
+
 ### Added — the admin deletion can publish `identity.user.deleted` (awesome-go-auth, v0.24.0; off by default)
 
 - **`admin.deleteUserEmitsEvent`** (off by default,

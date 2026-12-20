@@ -81,15 +81,26 @@ const (
 	attrEpoch = "epoch"
 )
 
-// reasonPasswordReset labels the account-wide revocation. The core calls
-// RevokeSessionsForUser from ResetPassword alone (v0.16.0); a pin that adds a
-// caller revisits the label.
-const reasonPasswordReset = "password_reset"
+// The labels of the two account-wide revocations. The core calls
+// RevokeSessionsForUser from ResetPassword alone (v0.16.0) and
+// RevokeOtherSessionsForUser from ChangePassword alone (v0.25.0); a pin that
+// adds a caller revisits them.
+const (
+	reasonPasswordReset  = "password_reset"
+	reasonPasswordChange = "password_change"
+)
+
+// otherSessionsAttempts bounds how often RevokeOtherSessionsForUser starts over
+// because another revocation raised the account's epoch under it.
+const otherSessionsAttempts = 4
 
 // The core finds the revoker by type assertion on the session store, so a
 // drifted signature would be a reset that falls back to the capped listing
 // from a binary that built cleanly. See interfaces.go for the convention.
-var _ auth.UserSessionRevoker = (*Store)(nil)
+var (
+	_ auth.UserSessionRevoker   = (*Store)(nil)
+	_ auth.OtherSessionsRevoker = (*Store)(nil)
+)
 
 func sessionEpochKey(tenantID, userID string) map[string]types.AttributeValue {
 	return key(userPK(tenantID, userID), skSessionEpoch)
@@ -172,6 +183,10 @@ func (s *Store) RevokeSessionsForUser(ctx context.Context, userID, tenantID stri
 	if err := checkID("user id", userID); err != nil {
 		return err
 	}
+	return s.raiseSessionEpoch(ctx, userID, tenantID, reasonPasswordReset)
+}
+
+func (s *Store) raiseSessionEpoch(ctx context.Context, userID, tenantID, reason string) error {
 	now := formatTime(s.nowUTC())
 	_, err := s.api.UpdateItem(ctx, &awsddb.UpdateItemInput{
 		TableName:        aws.String(s.table),
@@ -183,7 +198,7 @@ func (s *Store) RevokeSessionsForUser(ctx context.Context, userID, tenantID stri
 			":t":      avS(typeSessionEpoch),
 			":v":      avN(schemaVersion),
 			":now":    avS(now),
-			":reason": avS(reasonPasswordReset),
+			":reason": avS(reason),
 			":one":    avN(1),
 		},
 	})
@@ -191,6 +206,113 @@ func (s *Store) RevokeSessionsForUser(ctx context.Context, userID, tenantID stri
 		return wrap("revoke sessions for user", err)
 	}
 	return nil
+}
+
+// RevokeOtherSessionsForUser implements auth.OtherSessionsRevoker (core
+// v0.25.0): it raises the account's epoch as RevokeSessionsForUser does and, in
+// the same transaction, moves the kept session's stamp up to the new value, so
+// every session of the account ends but that one.
+//
+// The two writes are one transaction because any order of two would show a
+// refresh of the kept session an epoch above its stamp, and sign out the person
+// the call is there to keep. Both are conditioned on the epoch just read: the
+// raise on the epoch being that still, the stamp on being that too and on the
+// session being unrevoked and this account's — so a session an earlier raise
+// ended, or a revocation by id, is never brought back. A raise by somebody else
+// in between starts the call over from the new epoch, whose condition the kept
+// session then fails if that raise ended it. When the session cannot be kept —
+// no id, an unknown one, another account's, ended already, or a contention that
+// does not clear — every session ends, the kept one too: auth.OtherSessionsRevoker
+// asks for that side of the error.
+//
+// A refresh of the kept session in flight across the call is not refused:
+// rotate leaves the stamp alone, and its check reads the stamp again before it
+// answers that the session has ended (rotationOutlivedARevocation).
+func (s *Store) RevokeOtherSessionsForUser(ctx context.Context, userID, tenantID, keepSessionID string) error {
+	if err := s.checkTenant(tenantID); err != nil {
+		return err
+	}
+	if err := checkID("user id", userID); err != nil {
+		return err
+	}
+	if keepSessionID != "" && checkID("session id", keepSessionID) == nil {
+		again := true
+		for attempt := 0; again && attempt < otherSessionsAttempts; attempt++ {
+			var (
+				kept bool
+				err  error
+			)
+			kept, again, err = s.raiseSessionEpochKeeping(ctx, userID, tenantID, keepSessionID)
+			if err != nil {
+				return err
+			}
+			if kept {
+				return nil
+			}
+		}
+	}
+	return s.raiseSessionEpoch(ctx, userID, tenantID, reasonPasswordChange)
+}
+
+// raiseSessionEpochKeeping is one attempt at RevokeOtherSessionsForUser's
+// transaction. kept reports that it committed; again that the epoch moved under
+// it and it is worth another try. Neither means the session may not be kept.
+func (s *Store) raiseSessionEpochKeeping(ctx context.Context, userID, tenantID, keepSessionID string) (kept, again bool, err error) {
+	current, err := s.readSessionEpoch(ctx, tenantID, userID)
+	if err != nil {
+		return false, false, err
+	}
+	// A missing attribute is epoch 0 on both items: an account never revoked,
+	// a session written before the stamp existed.
+	unmoved := "#epoch = :cur"
+	if current.epoch == 0 {
+		unmoved = "(attribute_not_exists(#epoch) OR #epoch = :cur)"
+	}
+	now := formatTime(s.nowUTC())
+	err = s.transactWrite(ctx, &awsddb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{
+			{Update: &types.Update{
+				TableName:           aws.String(s.table),
+				Key:                 sessionEpochKey(tenantID, userID),
+				UpdateExpression:    aws.String("SET #_t = :t, #_v = :v, #revokedAt = :now, #revokedReason = :reason, #updatedAt = :now, #epoch = :next"),
+				ConditionExpression: aws.String(unmoved),
+				ExpressionAttributeNames: exprNames(attrType, attrVer, attrRevokedAt, attrRevokedReason,
+					attrUpdatedAt, attrEpoch),
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":t":      avS(typeSessionEpoch),
+					":v":      avN(schemaVersion),
+					":now":    avS(now),
+					":reason": avS(reasonPasswordChange),
+					":cur":    avN(current.epoch),
+					":next":   avN(current.epoch + 1),
+				},
+			}},
+			{Update: &types.Update{
+				TableName:        aws.String(s.table),
+				Key:              key(sessionPK(keepSessionID), skSession),
+				UpdateExpression: aws.String("SET #epoch = :next, #updatedAt = :now"),
+				ConditionExpression: aws.String("attribute_exists(#PK) AND attribute_not_exists(#revokedAt)" +
+					" AND #tenantId = :tenant AND #userId = :user AND " + unmoved),
+				ExpressionAttributeNames: exprNames(attrPK, attrRevokedAt, attrTenantID, attrUserID, attrUpdatedAt, attrEpoch),
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":now":    avS(now),
+					":tenant": avS(tenantID),
+					":user":   avS(userID),
+					":cur":    avN(current.epoch),
+					":next":   avN(current.epoch + 1),
+				},
+			}},
+		},
+	})
+	if err == nil {
+		return true, false, nil
+	}
+	reasons, cancelled := txConditionFailures(err)
+	if !cancelled {
+		return false, false, wrap("revoke other sessions for user", err)
+	}
+	_, moved := txFailedAt(reasons, 0)
+	return false, moved, nil
 }
 
 // sessionEpochs reads the epochs of the accounts that own items, in one batch,
@@ -253,6 +375,15 @@ func (s *Store) rotationOutlivedARevocation(ctx context.Context, sess auth.Sessi
 			"the rotation stands, and a revocation it raced is enforced at the session's next read",
 			slog.String("error", err.Error()))
 		return nil
+	}
+	if e.ends(stamp) && pre.hasEpoch {
+		// The raise may have kept this very session and moved its stamp with
+		// the epoch (RevokeOtherSessionsForUser), after the read the stamp in
+		// hand comes from. Both are read again, together. A read that fails
+		// leaves what is known: the stamp is below the epoch.
+		if e2, stamp2, err := s.sessionAndEpoch(ctx, sess); err == nil {
+			e, stamp = e2, stamp2
+		}
 	}
 	if e.ends(stamp) {
 		return auth.ErrSessionRevoked

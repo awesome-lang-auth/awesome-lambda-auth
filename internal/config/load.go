@@ -596,6 +596,7 @@ func collectWarnings(cfg *Config) {
 	}
 	collectForgotPasswordWarnings(cfg)
 	collectSessionRevocationWarnings(cfg)
+	collectRevokedEventsWarnings(cfg)
 	collectRealmWarnings(cfg)
 }
 
@@ -619,6 +620,30 @@ func collectSessionRevocationWarnings(cfg *Config) {
 			cfg.Sessions.CheckOn, cfg.Security.JWT.AccessTokenTTL),
 		"set sessions.checkOn: allcalls so a revoked session's access tokens are refused at once, or shorten security.jwt.accessTokenTtl to the window you accept after a reset; "+
 			"an access token on the admin console is honoured until it expires under every checkOn")
+}
+
+// collectRevokedEventsWarnings says when sessions.emitRevokedEvents publishes
+// to nobody. Not refused, for the reason admin.deleteUserEmitsEvent is not: a
+// realm may set it ahead of the tools surface, and the sessions end all the
+// same. A resource server ends none, and cmd/auth reports the key there.
+func collectRevokedEventsWarnings(cfg *Config) {
+	if !cfg.Sessions.EmitRevokedEvents || cfg.ResourceServer.Enabled {
+		return
+	}
+	var missing []string
+	if !cfg.Tools.Enabled {
+		missing = append(missing, "tools.enabled is off, so the core has no event bus and the event is never published")
+	}
+	if !cfg.Stores.Enable.Webhooks {
+		missing = append(missing, "stores.enable.webhooks is off, so no outgoing-webhook subscription can receive it")
+	}
+	if len(missing) == 0 {
+		return
+	}
+	cfg.warn("sessions.emitRevokedEvents",
+		"an act that ends a session is asked to publish identity.session.revoked, but "+strings.Join(missing, "; ")+
+			" -- a verifier that does not read the sessions is never told, and accepts an ended session's access tokens until they expire",
+		"turn on tools.enabled and stores.enable.webhooks and subscribe the verifier to identity.session.revoked and identity.auth.logout (set tools.outboundWebhooks.queueUrl so the delivery does not race the response); leave the option on in the meantime only if that is planned")
 }
 
 // collectForgotPasswordWarnings says what security.forgotPassword.minResponseMs

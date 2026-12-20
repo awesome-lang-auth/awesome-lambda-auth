@@ -1342,7 +1342,7 @@ v1.9.0 has 25 names; the dev line inserts `USER_EMAIL_CHANGED` (:9). The 26 publ
 | `USER_LINKED` | `identity.user.linked` | **no** (linked-accounts / link-verify routes emit nothing) |
 | `USER_UNLINKED` | `identity.user.unlinked` | **no** |
 | `SESSION_CREATED` | `identity.session.created` | **no** (login success emits only `AUTH_LOGIN_SUCCESS`) |
-| `SESSION_REVOKED` | `identity.session.revoked` | **no** (`DELETE /sessions/:handle`, admin `DELETE /api/sessions/:handle`, logout's `revokeSession` all silent) |
+| `SESSION_REVOKED` | `identity.session.revoked` | **no** (`DELETE /sessions/:handle`, admin `DELETE /api/sessions/:handle`, logout's `revokeSession` all silent); this product publishes it under `sessions.emitRevokedEvents` (`docs/config-reference.md` §23.1) |
 | `SESSION_EXPIRED` | `identity.session.expired` | **no** |
 | `SESSION_ROTATED` | `identity.session.rotated` | yes (#4) |
 | `AUTH_LOGIN_SUCCESS` | `identity.auth.login.success` | yes (#1, #7, #12, #13, #14) |

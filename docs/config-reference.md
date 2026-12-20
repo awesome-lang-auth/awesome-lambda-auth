@@ -4555,3 +4555,74 @@ entries until they expire, so an account over `MaxSessionsPerUser` is still
 refused by the session listing after a reset, as it was before — the reset
 itself is not. And a rollback to a build that predates this one does not read
 the epoch: a session a reset ended works again there, until it expires.
+
+## 23. `sessions.emitRevokedEvents`, `sessions.revokeOthersOnPasswordChange` and `registration.checkEmail`
+
+| Path | Type | Default | Env var | SAM parameter |
+|---|---|---|---|---|
+| `sessions.emitRevokedEvents` | boolean | `false` | `AWESOME_AUTH_SESSIONS_EMIT_REVOKED_EVENTS` | — |
+| `sessions.revokeOthersOnPasswordChange` | boolean | `false` | `AWESOME_AUTH_SESSIONS_REVOKE_OTHERS_ON_PASSWORD_CHANGE` | — |
+| `registration.checkEmail` | boolean | `false` | `AWESOME_AUTH_REGISTRATION_CHECK_EMAIL` | — |
+
+Three options of `awesome-go-auth` `v0.25.0`, all off by default, which is how
+every earlier release answered. None has a SAM parameter: set them in the
+`ConfigFile`, or through the variable. A resource server mounts none of the
+routes they shape, and reports each at cold start.
+
+### 23.1 `sessions.emitRevokedEvents` — telling a verifier that a session ended
+
+The core's `Config.SessionRevokedEvents` (core deviation
+`session-revoked-events-are-an-option`). Under `sessions.checkOn` `refresh` or
+`none` an access token outlives its session until it expires, and whoever
+verifies it elsewhere — an API Gateway authorizer — has no way to know. With
+the option, each act that ends a session publishes one
+`identity.session.revoked`: a reset under §22.2, a password change under §23.2,
+`DELETE <prefix>/sessions/{handle}`, `DELETE <admin>/api/sessions/{id}`, a spent
+step-up budget, the claim of an unverified account, and a replayed
+authorization code or refresh token. `metadata.userId` is the account;
+`metadata.sessionId` is the session when there is exactly one; `data.reason`
+names the act and `data.sessionIds` the sessions, at most 100 a delivery. After
+an act that ends every session of an account, the list names the ones that may
+still hold an accepted access token.
+
+Subscribe the verifier to `identity.session.revoked` **and** to
+`identity.auth.logout`: a sign-out keeps its own event, with the session, and
+raises no second one. Since this pin `POST <prefix>/logout` raises it also when
+it is made with an access token alone. A subscriber may be told of the same
+session twice and should treat the second as done.
+
+The event has a bus only with `tools.enabled` and a subscriber only with
+`stores.enable.webhooks`; the loader warns, and does not refuse, without them.
+Set `tools.outboundWebhooks.queueUrl` (§17.4) so that the delivery is enqueued
+before the response is sent. What it costs: one telemetry row per act, and after
+a reset or a password change the listing of the account's sessions. The
+announcement never fails the act. It is as complete as that listing, which is
+read from GSI1: a session opened a moment before the reset may be left out, and
+an account over `MaxSessionsPerUser` is not announced at all (a line in the log
+says so). Their refresh tokens are refused all the same; their access tokens
+live to their expiry, as without the option.
+
+### 23.2 `sessions.revokeOthersOnPasswordChange` — a password change signs the others out
+
+The core's `Config.RevokeOtherSessionsOnPasswordChange` (core deviation
+`change-password-can-end-the-other-sessions`). Off, `POST
+<prefix>/change-password` leaves every session alive, as the reference does. On,
+every session of the account ends but the one the request's access token belongs
+to, which goes on refreshing; a password login in flight with the old password
+is refused. A revocation the store refuses answers the generic `500`, the
+password already changed.
+
+It needs the same capability as §22.2 and is refused on the same driver. On
+DynamoDB it is one transaction: the account's session epoch is raised and the
+kept session's stamp moves with it. When the session cannot be kept — it has
+ended, or another revocation wins the contention — it ends with the others, and
+the person signs in again.
+
+### 23.3 `registration.checkEmail` — refusing a malformed address
+
+The core's `Config.CheckEmailOnRegister` (core deviation
+`register-can-check-the-email-address`). On, `POST <prefix>/register` answers
+`400 {"error":"Email address is not valid","code":"INVALID_INPUT"}` for an
+address that is not one plain mailbox at a domain name of two labels or more,
+before anything is read or stored. It checks the form alone: the domain is not
+looked up, and a reserved one such as `example.invalid` passes.
