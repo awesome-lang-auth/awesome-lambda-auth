@@ -180,6 +180,9 @@ func envBindings() []envBinding {
 		// §1.4 sessions
 		envString("AWESOME_AUTH_SESSIONS_CHECK_ON", "sessions.checkOn", func(c *Config, v string) { c.Sessions.CheckOn = v }),
 		// [new], named after its block as AWESOME_AUTH_SESSIONS_CHECK_ON is.
+		envBool("AWESOME_AUTH_SESSIONS_REVOKE_OTHERS_ON_PASSWORD_CHANGE", "sessions.revokeOthersOnPasswordChange", func(c *Config, v bool) { c.Sessions.RevokeOthersOnPasswordChange = v }),
+		envBool("AWESOME_AUTH_SESSIONS_EMIT_REVOKED_EVENTS", "sessions.emitRevokedEvents", func(c *Config, v bool) { c.Sessions.EmitRevokedEvents = v }),
+		envBool("AWESOME_AUTH_REGISTRATION_CHECK_EMAIL", "registration.checkEmail", func(c *Config, v bool) { c.Registration.CheckEmail = v }),
 		envBool("AWESOME_AUTH_SESSIONS_REVOKE_ON_PASSWORD_RESET", "sessions.revokeOnPasswordReset", func(c *Config, v bool) { c.Sessions.RevokeOnPasswordReset = v }),
 
 		// registration.* is product-only (config.go, Registration), so the name is

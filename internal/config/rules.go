@@ -67,9 +67,21 @@ func checkRules(c *Config, capabilities func(string) StoreCapabilities, d *diagn
 //
 // Reported under STORE, the cross-store requirements' rule, because it is the
 // same shape of fault: a switch whose backing store cannot do what the switch
-// promises.
+// promises. sessions.revokeOthersOnPasswordChange makes the same promise for
+// every session but one, through auth.OtherSessionsRevoker, and is held to the
+// same capability: a driver has both calls or neither.
 func checkSessionRevocation(c *Config, capabilities func(string) StoreCapabilities, d *diagnostics) {
-	if !c.Sessions.RevokeOnPasswordReset || capabilities(c.Stores.Driver).RevokeUserSessions {
+	if capabilities(c.Stores.Driver).RevokeUserSessions {
+		return
+	}
+	if c.Sessions.RevokeOthersOnPasswordChange {
+		d.errf(RuleStoreRequired, "sessions.revokeOthersOnPasswordChange",
+			fmt.Sprintf("is on, and the %q store driver cannot end every other session of an account at once -- it neither implements auth.OtherSessionsRevoker nor lists an account's sessions completely and consistently -- "+
+				"so a password change could leave a session it did not find signed in",
+				c.Stores.Driver),
+			"turn sessions.revokeOthersOnPasswordChange off on this driver until its store implements auth.OtherSessionsRevoker")
+	}
+	if !c.Sessions.RevokeOnPasswordReset {
 		return
 	}
 	d.errf(RuleStoreRequired, "sessions.revokeOnPasswordReset",

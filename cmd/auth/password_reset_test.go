@@ -416,12 +416,17 @@ func TestAResourceServerReportsTheResetKnobs(t *testing.T) {
 		"AWESOME_AUTH_2FA_ENROL_ON_LOGIN":                       "true",
 		"AWESOME_AUTH_2FA_ENROLMENT_TOKEN_TTL_MINUTES":          "15",
 		"AWESOME_AUTH_SESSIONS_REVOKE_ON_PASSWORD_RESET":        "true",
+		// core v0.25.0
+		"AWESOME_AUTH_SESSIONS_REVOKE_OTHERS_ON_PASSWORD_CHANGE": "true",
+		"AWESOME_AUTH_SESSIONS_EMIT_REVOKED_EVENTS":              "true",
+		"AWESOME_AUTH_REGISTRATION_CHECK_EMAIL":                  "true",
 	}
 	got := map[string]bool{}
 	for _, g := range unwiredKnobs(loadTestConfig(t, env)) {
 		got[g.Path] = true
 	}
-	for _, want := range []string{"security.forgotPassword.minResponseMs", "sessions.revokeOnPasswordReset", "twoFactor.enrolmentTokenTtlMinutes"} {
+	for _, want := range []string{"security.forgotPassword.minResponseMs", "sessions.revokeOnPasswordReset", "twoFactor.enrolmentTokenTtlMinutes",
+		"sessions.revokeOthersOnPasswordChange", "sessions.emitRevokedEvents", "registration.checkEmail"} {
 		if !got[want] {
 			t.Errorf("a resource server does not report %s", want)
 		}
@@ -436,7 +441,8 @@ func TestAResourceServerReportsTheResetKnobs(t *testing.T) {
 	env["AWESOME_AUTH_JWT_REFRESH_SECRET"] = testRefreshSecret
 	for _, g := range unwiredKnobs(loadTestConfig(t, env)) {
 		switch g.Path {
-		case "security.forgotPassword.minResponseMs", "sessions.revokeOnPasswordReset", "twoFactor.enrolmentTokenTtlMinutes", "email.languages":
+		case "security.forgotPassword.minResponseMs", "sessions.revokeOnPasswordReset", "twoFactor.enrolmentTokenTtlMinutes", "email.languages",
+			"sessions.revokeOthersOnPasswordChange", "sessions.emitRevokedEvents", "registration.checkEmail":
 			t.Errorf("the issuing deployment reports %s, which it honours", g.Path)
 		}
 	}
